@@ -14,8 +14,8 @@ set -euo pipefail
 # anything else. Re-run any time a secret rotates in pass-cli; idempotent.
 
 PRIVATE_KEY_PATH="pass://Homelab/github-runners/private-key"
-WEBHOOK_SECRET_PATH="pass://TODO"
-TUNNEL_TOKEN_PATH="pass://TODO"
+WEBHOOK_SECRET_PATH="pass://Homelab/github-runners/webhook-secret"
+TUNNEL_TOKEN_PATH="pass://Homelab/github-runners/cf-tunnel-token"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORCHESTRATOR_ENV_FILE="${SCRIPT_DIR}/orchestrator.env"
