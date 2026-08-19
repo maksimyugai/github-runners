@@ -75,10 +75,20 @@ the job on GitHub-hosted runners.
      reads it from its own process environment automatically (no `--token` flag
      or config file needed on our side).
    - On the same tunnel's **Public Hostname** tab, add: hostname
-     `runner-webhook.<your-domain>`, service type **HTTP**, URL
-     `orchestrator:8787` (the orchestrator container's compose-internal DNS name
-     — do not use `localhost` here, that would resolve inside the cloudflared
-     container itself, not the orchestrator's).
+     `runner-webhook.<your-domain>` (a single-level subdomain — see the note
+     below before nesting one), service type **HTTP**, URL `orchestrator:8787`
+     (the orchestrator container's compose-internal DNS name — do not use
+     `localhost` here, that would resolve inside the cloudflared container
+     itself, not the orchestrator's).
+   - **Keep the subdomain to a single level** (`foo.example.com`, not
+     `foo.bar.example.com`). Cloudflare's free Universal SSL only auto-covers
+     the zone apex and one level of wildcard (`example.com` and `*.example.com`)
+     — a second-level subdomain has no matching certificate by default and every
+     request fails at the edge with a TLS handshake error
+     (`SSL routines::sslv3 alert handshake failure`) before it ever reaches the
+     tunnel or the orchestrator; reproduced live during initial setup. Fixable
+     with Cloudflare's paid Advanced Certificate Manager if you need the nested
+     form, but a single-level subdomain avoids the issue entirely for free.
 4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
    from steps 1–2. Separately, copy `cloudflared.env.example` to
    `cloudflared.env` and fill in `TUNNEL_TOKEN` from step 3. These stay two
