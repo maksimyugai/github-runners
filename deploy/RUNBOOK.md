@@ -54,32 +54,38 @@ the job on GitHub-hosted runners.
      example-pdf, example-api. Note that installation ID
      too.
    - Fill both into `GITHUB_INSTALLATIONS` in `orchestrator.env`.
-3. Create a Cloudflare Tunnel (`cloudflared tunnel create shared-runner`), point
-   `runner-webhook.<your-domain>` at it, fill the tunnel ID into
-   `cloudflared-config.yml` (copied from `cloudflared-config.yml.example`).
-   `cloudflared tunnel create` also writes a credentials JSON file to
-   `~/.cloudflared/<tunnel-id>.json`; copy (or symlink) it to
-   `deploy/cloudflared-credentials.json` before running `docker compose up` —
-   the compose file bind-mounts that exact path, and if the file is missing
-   Docker silently creates an empty **directory** in its place and cloudflared
-   fails with a confusing error. (Skip this copy if you're using
-   `deploy/fetch-secrets.sh`, below — it writes this file directly.)
+3. Create the Cloudflare Tunnel entirely in the dashboard — no local
+   `cloudflared` CLI, login, or credentials file needed, so this containerized
+   tunnel stays fully isolated from any `cloudflared` you already have installed
+   locally:
+   - **Zero Trust dashboard** → Networks → Tunnels → **Create a tunnel** →
+     connector type **Cloudflared** → name it (e.g. `shared-runner`).
+   - The setup screen shows a connector command containing a long token string
+     (`cloudflared ... --token eyJ...`) — copy just the token value and save it
+     as `TUNNEL_TOKEN`. The containerized `cloudflared` reads this from its own
+     process environment automatically (no `--token` flag or config file needed
+     on our side).
+   - On the same tunnel's **Public Hostname** tab, add: hostname
+     `runner-webhook.<your-domain>`, service type **HTTP**, URL
+     `orchestrator:8787` (the orchestrator container's compose-internal DNS name
+     — do not use `localhost` here, that would resolve inside the cloudflared
+     container itself, not the orchestrator's).
 4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
-   from steps 1–2.
+   from steps 1–3 (including `TUNNEL_TOKEN`).
 
    **If you keep secrets in pass-cli instead of pasting them by hand:** fill in
-   only the non-secret fields above (leave `GITHUB_APP_PRIVATE_KEY` and
-   `WEBHOOK_SECRET` blank), edit the three `pass://...` paths at the top of
-   `deploy/fetch-secrets.sh` to match your vault layout, then run:
+   only the non-secret fields above (leave `GITHUB_APP_PRIVATE_KEY`,
+   `WEBHOOK_SECRET`, and `TUNNEL_TOKEN` blank), edit the three `pass://...`
+   paths at the top of `deploy/fetch-secrets.sh` to match your vault layout,
+   then run:
    ```bash
    chmod +x deploy/fetch-secrets.sh
    ./deploy/fetch-secrets.sh
    ```
    This fetches the private key (flattening it the same way the manual step
-   above describes), the webhook secret, and the cloudflared tunnel credentials,
-   and writes them into `orchestrator.env` and `cloudflared-credentials.json`
-   respectively — without disturbing the non-secret fields you already filled
-   in. Re-run it any time a secret rotates in pass-cli.
+   above describes), the webhook secret, and the tunnel token, and writes all
+   three into `orchestrator.env` — without disturbing the non-secret fields you
+   already filled in. Re-run it any time a secret rotates in pass-cli.
 5. Build the runner images:
    `docker build -t runner-base:latest docker/runner-base` and
    `docker build -t runner-docker:latest docker/runner-docker`. `runner-base`
@@ -128,3 +134,11 @@ the job on GitHub-hosted runners.
   stat the socket at startup (it starts anyway rather than crashing) — check
   that `/var/run/docker.sock` existed and was mounted into the orchestrator
   container before it started, then restart it.
+- **`cloudflared` container exits or the tunnel shows down in the dashboard**:
+  `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
+  dashboard (which invalidates the old token) — check
+  `docker compose logs cloudflared`.
+- **Tunnel is up but the webhook still doesn't arrive**: check the Public
+  Hostname's Service URL is `orchestrator:8787`, not `localhost:8787` —
+  `localhost` inside the `cloudflared` container refers to that container
+  itself, not the `orchestrator` service.

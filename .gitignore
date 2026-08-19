@@ -3,4 +3,3 @@
 
 # Operator-created secrets (see deploy/RUNBOOK.md) — never commit these.
 deploy/orchestrator.env
-deploy/cloudflared-credentials.json

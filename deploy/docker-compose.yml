@@ -13,10 +13,14 @@ services:
 
   cloudflared:
     image: cloudflare/cloudflared:latest
-    command: tunnel --config /etc/cloudflared/config.yml run
-    volumes:
-      - ./cloudflared-config.yml:/etc/cloudflared/config.yml:ro
-      - ./cloudflared-credentials.json:/etc/cloudflared/credentials.json:ro
+    command: tunnel --no-autoupdate run
+    # TUNNEL_TOKEN comes from orchestrator.env — cloudflared reads it from its
+    # own process environment automatically (equivalent to --token), no
+    # credentials file or local config.yml needed. Ingress (which hostname
+    # maps to http://orchestrator:8787) is configured in the Cloudflare Zero
+    # Trust dashboard's Public Hostname tab for this tunnel, not locally —
+    # see deploy/RUNBOOK.md.
+    env_file: orchestrator.env
     restart: unless-stopped
 
 # Explicit `name:` on each — without it Compose prefixes the project name

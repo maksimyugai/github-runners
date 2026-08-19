@@ -1,6 +1,0 @@
-tunnel: <TUNNEL_ID>
-credentials-file: /etc/cloudflared/credentials.json
-ingress:
-  - hostname: runner-webhook.<your-domain>
-    service: http://orchestrator:8787
-  - service: http_status:404

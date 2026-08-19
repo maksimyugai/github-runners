@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Pulls the orchestrator's secrets from pass-cli and writes them into
-# deploy/orchestrator.env (private key + webhook secret) and
-# deploy/cloudflared-credentials.json (tunnel credentials).
+# deploy/orchestrator.env: the GitHub App private key, the webhook secret,
+# and the Cloudflare Tunnel token.
 #
 # Run once after copying orchestrator.env.example to orchestrator.env and
 # filling in the non-secret fields (GITHUB_APP_ID, GITHUB_INSTALLATIONS,
@@ -13,11 +13,10 @@ set -euo pipefail
 
 PRIVATE_KEY_PATH="pass://Homelab/github-runners/private-key"
 WEBHOOK_SECRET_PATH="pass://TODO"
-CLOUDFLARED_CREDENTIALS_PATH="pass://TODO"
+TUNNEL_TOKEN_PATH="pass://TODO"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/orchestrator.env"
-CREDENTIALS_FILE="${SCRIPT_DIR}/cloudflared-credentials.json"
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "Missing ${ENV_FILE} — copy orchestrator.env.example to orchestrator.env" \
@@ -52,7 +51,8 @@ echo "Fetching webhook secret..."
 webhook_secret="$(pass-cli item view "$WEBHOOK_SECRET_PATH")"
 set_env_var "WEBHOOK_SECRET" "$webhook_secret"
 
-echo "Fetching cloudflared tunnel credentials..."
-pass-cli item view "$CLOUDFLARED_CREDENTIALS_PATH" > "$CREDENTIALS_FILE"
+echo "Fetching Cloudflare Tunnel token..."
+tunnel_token="$(pass-cli item view "$TUNNEL_TOKEN_PATH")"
+set_env_var "TUNNEL_TOKEN" "$tunnel_token"
 
-echo "Done. Updated ${ENV_FILE} and ${CREDENTIALS_FILE}."
+echo "Done. Updated ${ENV_FILE}."
