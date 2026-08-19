@@ -43,3 +43,15 @@ Deno.test("loadConfig throws naming the missing field", () => {
   const { GITHUB_APP_ID: _drop, ...rest } = BASE_ENV;
   assertThrows(() => loadConfig(rest), Error, "GITHUB_APP_ID");
 });
+
+Deno.test("loadConfig unescapes literal \\n sequences in the private key into real newlines", () => {
+  const config = loadConfig({
+    ...BASE_ENV,
+    GITHUB_APP_PRIVATE_KEY:
+      "-----BEGIN RSA PRIVATE KEY-----\\nfake\\n-----END RSA PRIVATE KEY-----",
+  });
+  assertEquals(
+    config.githubAppPrivateKeyPem,
+    "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
+  );
+});

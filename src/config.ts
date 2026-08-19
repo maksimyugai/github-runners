@@ -40,7 +40,11 @@ function required(
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const githubAppId = required(env, "GITHUB_APP_ID");
-  const githubAppPrivateKeyPem = required(env, "GITHUB_APP_PRIVATE_KEY");
+  // Env files/docker-compose env_file don't reliably support real
+  // multi-line values, so the operator stores the PEM as a single line
+  // with literal "\n" sequences — unescape them back into real newlines.
+  const githubAppPrivateKeyPem = required(env, "GITHUB_APP_PRIVATE_KEY")
+    .replace(/\\n/g, "\n");
   const webhookSecret = required(env, "WEBHOOK_SECRET");
   const installations = JSON.parse(
     required(env, "GITHUB_INSTALLATIONS"),

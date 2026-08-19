@@ -19,14 +19,30 @@ the job on GitHub-hosted runners.
 ## One-time setup
 
 1. Create a GitHub App ("shared-runner-orchestrator"):
-   - Permissions: **Self-hosted runners: Read and write**, **Actions:
-     Read-only**.
+   - Repository permissions: **Administration: Read and write** (GitHub has no
+     narrower permission for self-hosted runner management — the
+     `generate-jitconfig` endpoint is bundled under Administration along with
+     repo settings/deletion/collaborators; there's no way to scope it more
+     tightly. Mitigate by installing the App only on the six repos below, never
+     on "all repositories"), **Actions: Read-only**.
+   - Leave "Identifying and authorizing users" (Redirect URI, "Request user
+     authorization (OAuth) during installation", "Enable Device Flow") and
+     "Setup URL" untouched/off — this App never authenticates a human user, only
+     itself (JWT + installation tokens), so none of that OAuth machinery
+     applies. The auto-generated Client ID/Client secret are likewise unused —
+     ignore them.
    - Subscribe to webhook event: **Workflow job**.
    - Webhook URL: `https://runner-webhook.<your-domain>/webhook` (matches the
      cloudflared ingress hostname below).
    - Generate a webhook secret; save it as `WEBHOOK_SECRET`.
-   - Generate a private key (PEM); save its contents as
-     `GITHUB_APP_PRIVATE_KEY`.
+   - Generate a private key (PEM); download it, then flatten it to a single line
+     with literal `\n` in place of real newlines (`orchestrator.env` doesn't
+     reliably support real multi-line values) and save that as
+     `GITHUB_APP_PRIVATE_KEY`:
+     ```bash
+     sed -z 's/\n/\\n/g' downloaded-key.pem
+     ```
+     paste the single-line output as the value.
    - Note the App ID; save as `GITHUB_APP_ID`.
 2. Install the App:
    - On the `iumalabs` org, selecting: example-web, example-bot, example-site. Note the
