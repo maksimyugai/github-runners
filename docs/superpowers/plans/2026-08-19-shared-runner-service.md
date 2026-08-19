@@ -1,26 +1,47 @@
 # Shared Self-Hosted Runner Service Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use
+> superpowers:subagent-driven-development (recommended) or
+> superpowers:executing-plans to implement this plan task-by-task. Steps use
+> checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the orchestrator that turns GitHub `workflow_job` webhooks into ephemeral, self-hosted Docker runner containers for six projects, plus the runner container images those containers run.
+**Goal:** Build the orchestrator that turns GitHub `workflow_job` webhooks into
+ephemeral, self-hosted Docker runner containers for six projects, plus the
+runner container images those containers run.
 
-**Architecture:** One Deno process (webhook receiver + launcher) behind a Cloudflare Tunnel, authenticated to GitHub as a single GitHub App installed on both `iumalabs` (org) and `maksimyugai` (personal account). On a matching `workflow_job: queued` event it calls GitHub's `generate-jitconfig` API and spawns a `docker run` of a tier-appropriate image; the container self-registers, runs exactly one job, and is removed.
+**Architecture:** One Deno process (webhook receiver + launcher) behind a
+Cloudflare Tunnel, authenticated to GitHub as a single GitHub App installed on
+both `iumalabs` (org) and `maksimyugai` (personal account). On a matching
+`workflow_job: queued` event it calls GitHub's `generate-jitconfig` API and
+spawns a `docker run` of a tier-appropriate image; the container self-registers,
+runs exactly one job, and is removed.
 
-**Tech Stack:** Deno 2.x (TypeScript), `npm:jose` for JWT signing, Docker (host daemon, invoked via `Deno.Command`), Cloudflare Tunnel (`cloudflared`), `actions/runner` (official GitHub binary) inside the container images.
+**Tech Stack:** Deno 2.x (TypeScript), `npm:jose` for JWT signing, Docker (host
+daemon, invoked via `Deno.Command`), Cloudflare Tunnel (`cloudflared`),
+`actions/runner` (official GitHub binary) inside the container images.
 
 **Spec:** `docs/superpowers/specs/2026-08-19-shared-runner-service-design.md`
 
 ## Global Constraints
 
-- Single Docker-capable Linux host; no Kubernetes, no multi-node orchestration (spec §8).
-- Three tiers only: `general`, `docker`, `deploy` — labels `[self-hosted, <tier>]` (spec §3).
-- `runner-docker` is `runner-base` + Docker CLI talking to a mounted host socket (Docker-outside-of-Docker, no nested DinD) (spec §3).
-- wrangler is never baked into an image — each project resolves its own version at job time (spec §3).
-- Three shared cache volumes (`deno-cache`, `npm-cache`, `playwright-cache`), same volumes across all tiers and all six projects (spec §4).
-- Ephemeral runners register via the official `generate-jitconfig` API — no registration-token flow, no third-party runner image (spec §2, chosen approach B).
+- Single Docker-capable Linux host; no Kubernetes, no multi-node orchestration
+  (spec §8).
+- Three tiers only: `general`, `docker`, `deploy` — labels
+  `[self-hosted, <tier>]` (spec §3).
+- `runner-docker` is `runner-base` + Docker CLI talking to a mounted host socket
+  (Docker-outside-of-Docker, no nested DinD) (spec §3).
+- wrangler is never baked into an image — each project resolves its own version
+  at job time (spec §3).
+- Three shared cache volumes (`deno-cache`, `npm-cache`, `playwright-cache`),
+  same volumes across all tiers and all six projects (spec §4).
+- Ephemeral runners register via the official `generate-jitconfig` API — no
+  registration-token flow, no third-party runner image (spec §2, chosen approach
+  B).
 - No web dashboard, no automatic retry-on-launch-failure loop in v1 (spec §8).
 - Global + per-tier concurrency caps are config values, not constants (spec §5).
-- Rollout order: example-bot (`general`) first, then remaining repos' `general`, then `docker` tier on example-web, then `deploy` tier last (spec §7) — out of scope for this plan (ops runbook, Task 13).
+- Rollout order: example-bot (`general`) first, then remaining repos' `general`,
+  then `docker` tier on example-web, then `deploy` tier last (spec §7) — out of
+  scope for this plan (ops runbook, Task 13).
 
 ---
 
@@ -62,19 +83,29 @@ github-runners/
     RUNBOOK.md                      # Task 13
 ```
 
-Each `src/*.ts` file has one responsibility and is testable in isolation via injected dependencies (fetch implementation, clock, docker-spawn function) — no module reaches out to a real network/process/clock directly except `server.ts`, which only wires the tested pieces together.
+Each `src/*.ts` file has one responsibility and is testable in isolation via
+injected dependencies (fetch implementation, clock, docker-spawn function) — no
+module reaches out to a real network/process/clock directly except `server.ts`,
+which only wires the tested pieces together.
 
 ---
 
 ### Task 1: Project scaffolding + config module
 
 **Files:**
+
 - Create: `deno.json`
 - Create: `src/config.ts`
 - Test: `src/config.test.ts`
 
 **Interfaces:**
-- Produces: `TierName = "general" | "docker" | "deploy"`; `TierConfig { name: TierName; image: string; labels: string[]; maxConcurrent: boolean; useDockerSocket: boolean }`; `InstallationConfig { owner: string; installationId: number }`; `Config { githubAppId: string; githubAppPrivateKeyPem: string; webhookSecret: string; installations: InstallationConfig[]; tiers: TierConfig[]; maxConcurrentTotal: number; runnerGroupId: number; cacheVolumes: { deno: string; npm: string; playwright: string } }`; `loadConfig(env: Record<string, string | undefined>): Config` (throws `Error` with a field name on any missing required var).
+
+- Produces: `TierName = "general" | "docker" | "deploy"`;
+  `TierConfig { name: TierName; image: string; labels: string[]; maxConcurrent: boolean; useDockerSocket: boolean }`;
+  `InstallationConfig { owner: string; installationId: number }`;
+  `Config { githubAppId: string; githubAppPrivateKeyPem: string; webhookSecret: string; installations: InstallationConfig[]; tiers: TierConfig[]; maxConcurrentTotal: number; runnerGroupId: number; cacheVolumes: { deno: string; npm: string; playwright: string } }`;
+  `loadConfig(env: Record<string, string | undefined>): Config` (throws `Error`
+  with a field name on any missing required var).
 
 - [ ] **Step 1: Create `deno.json`**
 
@@ -100,7 +131,8 @@ import { loadConfig } from "./config.ts";
 
 const BASE_ENV = {
   GITHUB_APP_ID: "123456",
-  GITHUB_APP_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
+  GITHUB_APP_PRIVATE_KEY:
+    "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
   WEBHOOK_SECRET: "s3cret",
   GITHUB_INSTALLATIONS: JSON.stringify([
     { owner: "iumalabs", installationId: 111 },
@@ -118,11 +150,20 @@ Deno.test("loadConfig parses a complete environment", () => {
   const config = loadConfig(BASE_ENV);
   assertEquals(config.githubAppId, "123456");
   assertEquals(config.installations.length, 2);
-  assertEquals(config.installations[0], { owner: "iumalabs", installationId: 111 });
+  assertEquals(config.installations[0], {
+    owner: "iumalabs",
+    installationId: 111,
+  });
   assertEquals(config.maxConcurrentTotal, 4);
   assertEquals(config.tiers.find((t) => t.name === "deploy")?.maxConcurrent, 1);
-  assertEquals(config.tiers.find((t) => t.name === "docker")?.useDockerSocket, true);
-  assertEquals(config.tiers.find((t) => t.name === "general")?.useDockerSocket, false);
+  assertEquals(
+    config.tiers.find((t) => t.name === "docker")?.useDockerSocket,
+    true,
+  );
+  assertEquals(
+    config.tiers.find((t) => t.name === "general")?.useDockerSocket,
+    false,
+  );
   assertEquals(config.runnerGroupId, 1);
 });
 
@@ -134,8 +175,8 @@ Deno.test("loadConfig throws naming the missing field", () => {
 
 - [ ] **Step 3: Run test to verify it fails**
 
-Run: `deno test -A src/config.test.ts`
-Expected: FAIL — `Module not found "./config.ts"`.
+Run: `deno test -A src/config.test.ts` Expected: FAIL —
+`Module not found "./config.ts"`.
 
 - [ ] **Step 4: Write minimal implementation**
 
@@ -167,7 +208,10 @@ export interface Config {
   cacheVolumes: { deno: string; npm: string; playwright: string };
 }
 
-function required(env: Record<string, string | undefined>, key: string): string {
+function required(
+  env: Record<string, string | undefined>,
+  key: string,
+): string {
   const value = env[key];
   if (!value) throw new Error(`Missing required env var: ${key}`);
   return value;
@@ -177,7 +221,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   const githubAppId = required(env, "GITHUB_APP_ID");
   const githubAppPrivateKeyPem = required(env, "GITHUB_APP_PRIVATE_KEY");
   const webhookSecret = required(env, "WEBHOOK_SECRET");
-  const installations = JSON.parse(required(env, "GITHUB_INSTALLATIONS")) as InstallationConfig[];
+  const installations = JSON.parse(
+    required(env, "GITHUB_INSTALLATIONS"),
+  ) as InstallationConfig[];
   const runnerBaseImage = required(env, "IMAGE_RUNNER_BASE");
   const runnerDockerImage = required(env, "IMAGE_RUNNER_DOCKER");
 
@@ -213,15 +259,18 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     tiers,
     maxConcurrentTotal: Number(required(env, "MAX_CONCURRENT_TOTAL")),
     runnerGroupId: 1,
-    cacheVolumes: { deno: "deno-cache", npm: "npm-cache", playwright: "playwright-cache" },
+    cacheVolumes: {
+      deno: "deno-cache",
+      npm: "npm-cache",
+      playwright: "playwright-cache",
+    },
   };
 }
 ```
 
 - [ ] **Step 5: Run test to verify it passes**
 
-Run: `deno test -A src/config.test.ts`
-Expected: PASS (2 tests).
+Run: `deno test -A src/config.test.ts` Expected: PASS (2 tests).
 
 - [ ] **Step 6: Commit**
 
@@ -235,12 +284,18 @@ git commit -m "Add orchestrator config loading"
 ### Task 2: Dedup tracker
 
 **Files:**
+
 - Create: `src/dedup.ts`
 - Test: `src/dedup.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing (pure module).
-- Produces: `class DedupTracker { constructor(ttlMs: number, now?: () => number); seen(jobId: number): boolean }` — `seen` returns `true` if `jobId` was already recorded within `ttlMs` (and does not re-record it); returns `false` and records it otherwise. Used by Task 3's server wiring to ignore GitHub's retried webhook deliveries.
+- Produces:
+  `class DedupTracker { constructor(ttlMs: number, now?: () => number); seen(jobId: number): boolean }`
+  — `seen` returns `true` if `jobId` was already recorded within `ttlMs` (and
+  does not re-record it); returns `false` and records it otherwise. Used by Task
+  3's server wiring to ignore GitHub's retried webhook deliveries.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -273,8 +328,8 @@ Deno.test("different job ids are tracked independently", () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/dedup.test.ts`
-Expected: FAIL — `Module not found "./dedup.ts"`.
+Run: `deno test -A src/dedup.test.ts` Expected: FAIL —
+`Module not found "./dedup.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -305,8 +360,7 @@ export class DedupTracker {
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/dedup.test.ts`
-Expected: PASS (3 tests).
+Run: `deno test -A src/dedup.test.ts` Expected: PASS (3 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -320,19 +374,30 @@ git commit -m "Add webhook dedup tracker"
 ### Task 3: Webhook signature verification, event parsing, tier matching
 
 **Files:**
+
 - Create: `src/webhook.ts`
 - Test: `src/webhook.test.ts`
 
 **Interfaces:**
+
 - Consumes: `TierConfig` from `./config.ts`.
-- Produces: `interface WorkflowJobEvent { action: string; workflow_job: { id: number; labels: string[]; run_id: number }; repository: { name: string; owner: { login: string } } }`; `verifySignature(payload: string, signatureHeader: string | null, secret: string): Promise<boolean>`; `parseWorkflowJobEvent(payload: string): WorkflowJobEvent | null`; `matchTier(event: WorkflowJobEvent, tiers: TierConfig[]): TierConfig | null`.
+- Produces:
+  `interface WorkflowJobEvent { action: string; workflow_job: { id: number; labels: string[]; run_id: number }; repository: { name: string; owner: { login: string } } }`;
+  `verifySignature(payload: string, signatureHeader: string | null, secret: string): Promise<boolean>`;
+  `parseWorkflowJobEvent(payload: string): WorkflowJobEvent | null`;
+  `matchTier(event: WorkflowJobEvent, tiers: TierConfig[]): TierConfig | null`.
 
 - [ ] **Step 1: Write the failing test**
 
 ```typescript
 // src/webhook.test.ts
 import { assertEquals } from "@std/assert";
-import { matchTier, parseWorkflowJobEvent, verifySignature, type WorkflowJobEvent } from "./webhook.ts";
+import {
+  matchTier,
+  parseWorkflowJobEvent,
+  verifySignature,
+  type WorkflowJobEvent,
+} from "./webhook.ts";
 import type { TierConfig } from "./config.ts";
 
 async function sign(payload: string, secret: string): Promise<string> {
@@ -343,8 +408,14 @@ async function sign(payload: string, secret: string): Promise<string> {
     false,
     ["sign"],
   );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  const hex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(payload),
+  );
+  const hex = [...new Uint8Array(mac)].map((b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
   return `sha256=${hex}`;
 }
 
@@ -356,7 +427,10 @@ Deno.test("verifySignature accepts a correctly signed payload", async () => {
 
 Deno.test("verifySignature rejects a tampered payload", async () => {
   const header = await sign('{"hello":"world"}', "s3cret");
-  assertEquals(await verifySignature('{"hello":"tampered"}', header, "s3cret"), false);
+  assertEquals(
+    await verifySignature('{"hello":"tampered"}', header, "s3cret"),
+    false,
+  );
 });
 
 Deno.test("verifySignature rejects a missing header", async () => {
@@ -379,8 +453,20 @@ Deno.test("parseWorkflowJobEvent returns null for malformed JSON", () => {
 });
 
 const TIERS: TierConfig[] = [
-  { name: "general", image: "a", labels: ["self-hosted", "general"], maxConcurrent: 1, useDockerSocket: false },
-  { name: "docker", image: "b", labels: ["self-hosted", "docker"], maxConcurrent: 1, useDockerSocket: true },
+  {
+    name: "general",
+    image: "a",
+    labels: ["self-hosted", "general"],
+    maxConcurrent: 1,
+    useDockerSocket: false,
+  },
+  {
+    name: "docker",
+    image: "b",
+    labels: ["self-hosted", "docker"],
+    maxConcurrent: 1,
+    useDockerSocket: true,
+  },
 ];
 
 function eventWithLabels(labels: string[]): WorkflowJobEvent {
@@ -403,8 +489,8 @@ Deno.test("matchTier returns null when no configured tier matches", () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/webhook.test.ts`
-Expected: FAIL — `Module not found "./webhook.ts"`.
+Run: `deno test -A src/webhook.test.ts` Expected: FAIL —
+`Module not found "./webhook.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -431,8 +517,14 @@ export async function verifySignature(
     false,
     ["sign"],
   );
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
-  const expectedHex = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(payload),
+  );
+  const expectedHex = [...new Uint8Array(mac)].map((b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
   const expected = `sha256=${expectedHex}`;
   if (expected.length !== signatureHeader.length) return false;
   let diff = 0;
@@ -442,17 +534,24 @@ export async function verifySignature(
   return diff === 0;
 }
 
-export function parseWorkflowJobEvent(payload: string): WorkflowJobEvent | null {
+export function parseWorkflowJobEvent(
+  payload: string,
+): WorkflowJobEvent | null {
   try {
     const parsed = JSON.parse(payload);
-    if (!parsed?.workflow_job?.id || !parsed?.repository?.owner?.login) return null;
+    if (!parsed?.workflow_job?.id || !parsed?.repository?.owner?.login) {
+      return null;
+    }
     return parsed as WorkflowJobEvent;
   } catch {
     return null;
   }
 }
 
-export function matchTier(event: WorkflowJobEvent, tiers: TierConfig[]): TierConfig | null {
+export function matchTier(
+  event: WorkflowJobEvent,
+  tiers: TierConfig[],
+): TierConfig | null {
   const eventLabels = new Set(event.workflow_job.labels);
   for (const tier of tiers) {
     if (tier.labels.every((label) => eventLabels.has(label))) return tier;
@@ -463,8 +562,7 @@ export function matchTier(event: WorkflowJobEvent, tiers: TierConfig[]): TierCon
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/webhook.test.ts`
-Expected: PASS (7 tests).
+Run: `deno test -A src/webhook.test.ts` Expected: PASS (7 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -478,12 +576,19 @@ git commit -m "Add webhook signature verification and tier matching"
 ### Task 4: GitHub App JWT auth + installation token provider
 
 **Files:**
+
 - Create: `src/github-app.ts`
 - Test: `src/github-app.test.ts`
 
 **Interfaces:**
-- Consumes: `Config` from `./config.ts` (`githubAppId`, `githubAppPrivateKeyPem`, `installations`).
-- Produces: `interface InstallationTokenProvider { getInstallationToken(owner: string): Promise<string> }`; `createAppAuth(config: Config, deps?: { fetchImpl?: typeof fetch; now?: () => number; signJwt?: (appId: string, pem: string, now: number) => Promise<string> }): InstallationTokenProvider`. Task 5 (`jit-config.ts`) consumes `InstallationTokenProvider.getInstallationToken`.
+
+- Consumes: `Config` from `./config.ts` (`githubAppId`,
+  `githubAppPrivateKeyPem`, `installations`).
+- Produces:
+  `interface InstallationTokenProvider { getInstallationToken(owner: string): Promise<string> }`;
+  `createAppAuth(config: Config, deps?: { fetchImpl?: typeof fetch; now?: () => number; signJwt?: (appId: string, pem: string, now: number) => Promise<string> }): InstallationTokenProvider`.
+  Task 5 (`jit-config.ts`) consumes
+  `InstallationTokenProvider.getInstallationToken`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -511,7 +616,13 @@ Deno.test("getInstallationToken calls the installation-access-tokens endpoint an
     calledUrl = url.toString();
     calledAuth = (init?.headers as Record<string, string>)["Authorization"];
     return Promise.resolve(
-      new Response(JSON.stringify({ token: "ghs_abc", expires_at: "2026-08-19T13:00:00Z" }), { status: 201 }),
+      new Response(
+        JSON.stringify({
+          token: "ghs_abc",
+          expires_at: "2026-08-19T13:00:00Z",
+        }),
+        { status: 201 },
+      ),
     );
   };
   const auth = createAppAuth(CONFIG, {
@@ -521,7 +632,10 @@ Deno.test("getInstallationToken calls the installation-access-tokens endpoint an
   });
   const token = await auth.getInstallationToken("iumalabs");
   assertEquals(token, "ghs_abc");
-  assertEquals(calledUrl, "https://api.github.com/app/installations/111/access_tokens");
+  assertEquals(
+    calledUrl,
+    "https://api.github.com/app/installations/111/access_tokens",
+  );
   assertEquals(calledAuth, "Bearer fake.jwt.token");
 });
 
@@ -530,7 +644,13 @@ Deno.test("getInstallationToken caches the token until near expiry", async () =>
   const fetchImpl = () => {
     callCount++;
     return Promise.resolve(
-      new Response(JSON.stringify({ token: "ghs_abc", expires_at: "2026-08-19T13:00:00Z" }), { status: 201 }),
+      new Response(
+        JSON.stringify({
+          token: "ghs_abc",
+          expires_at: "2026-08-19T13:00:00Z",
+        }),
+        { status: 201 },
+      ),
     );
   };
   let clock = Date.parse("2026-08-19T12:00:00Z");
@@ -556,8 +676,8 @@ Deno.test("getInstallationToken throws for an unconfigured owner", async () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/github-app.test.ts`
-Expected: FAIL — `Module not found "./github-app.ts"`.
+Run: `deno test -A src/github-app.test.ts` Expected: FAIL —
+`Module not found "./github-app.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -570,7 +690,11 @@ export interface InstallationTokenProvider {
   getInstallationToken(owner: string): Promise<string>;
 }
 
-async function defaultSignJwt(appId: string, pem: string, nowMs: number): Promise<string> {
+async function defaultSignJwt(
+  appId: string,
+  pem: string,
+  nowMs: number,
+): Promise<string> {
   const key = await importPKCS8(pem, "RS256");
   const nowSec = Math.floor(nowMs / 1000);
   return await new SignJWT({})
@@ -603,14 +727,22 @@ export function createAppAuth(
   return {
     async getInstallationToken(owner: string): Promise<string> {
       const installation = config.installations.find((i) => i.owner === owner);
-      if (!installation) throw new Error(`No GitHub App installation configured for owner: ${owner}`);
+      if (!installation) {
+        throw new Error(
+          `No GitHub App installation configured for owner: ${owner}`,
+        );
+      }
 
       const cached = cache.get(owner);
       if (cached && cached.expiresAtMs - now() > REFRESH_MARGIN_MS) {
         return cached.token;
       }
 
-      const jwt = await signJwt(config.githubAppId, config.githubAppPrivateKeyPem, now());
+      const jwt = await signJwt(
+        config.githubAppId,
+        config.githubAppPrivateKeyPem,
+        now(),
+      );
       const response = await fetchImpl(
         `https://api.github.com/app/installations/${installation.installationId}/access_tokens`,
         {
@@ -622,10 +754,15 @@ export function createAppAuth(
         },
       );
       if (!response.ok) {
-        throw new Error(`Failed to mint installation token for ${owner}: HTTP ${response.status}`);
+        throw new Error(
+          `Failed to mint installation token for ${owner}: HTTP ${response.status}`,
+        );
       }
       const body = await response.json();
-      const token: CachedToken = { token: body.token, expiresAtMs: Date.parse(body.expires_at) };
+      const token: CachedToken = {
+        token: body.token,
+        expiresAtMs: Date.parse(body.expires_at),
+      };
       cache.set(owner, token);
       return token.token;
     },
@@ -635,8 +772,7 @@ export function createAppAuth(
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/github-app.test.ts`
-Expected: PASS (3 tests).
+Run: `deno test -A src/github-app.test.ts` Expected: PASS (3 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -650,12 +786,19 @@ git commit -m "Add GitHub App JWT auth and installation token cache"
 ### Task 5: generate-jitconfig client
 
 **Files:**
+
 - Create: `src/jit-config.ts`
 - Test: `src/jit-config.test.ts`
 
 **Interfaces:**
-- Consumes: nothing from earlier tasks directly (takes a plain `token: string`, decoupling it from `InstallationTokenProvider` so it's independently testable); `Config.runnerGroupId`.
-- Produces: `generateJitConfig(deps: { fetchImpl?: typeof fetch }, token: string, owner: string, repo: string, labels: string[], runnerName: string, runnerGroupId: number): Promise<string>` — returns the `encoded_jit_config` string. Task 7 (`launcher.ts`) consumes this.
+
+- Consumes: nothing from earlier tasks directly (takes a plain `token: string`,
+  decoupling it from `InstallationTokenProvider` so it's independently
+  testable); `Config.runnerGroupId`.
+- Produces:
+  `generateJitConfig(deps: { fetchImpl?: typeof fetch }, token: string, owner: string, repo: string, labels: string[], runnerName: string, runnerGroupId: number): Promise<string>`
+  — returns the `encoded_jit_config` string. Task 7 (`launcher.ts`) consumes
+  this.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -673,7 +816,9 @@ Deno.test("generateJitConfig posts to the repo endpoint and returns the encoded 
     calledBody = JSON.parse(init!.body as string);
     calledAuth = (init!.headers as Record<string, string>)["Authorization"];
     return Promise.resolve(
-      new Response(JSON.stringify({ encoded_jit_config: "base64-blob" }), { status: 201 }),
+      new Response(JSON.stringify({ encoded_jit_config: "base64-blob" }), {
+        status: 201,
+      }),
     );
   };
   const result = await generateJitConfig(
@@ -686,7 +831,10 @@ Deno.test("generateJitConfig posts to the repo endpoint and returns the encoded 
     1,
   );
   assertEquals(result, "base64-blob");
-  assertEquals(calledUrl, "https://api.github.com/repos/iumalabs/example-bot/actions/runners/generate-jitconfig");
+  assertEquals(
+    calledUrl,
+    "https://api.github.com/repos/iumalabs/example-bot/actions/runners/generate-jitconfig",
+  );
   assertEquals(calledAuth, "Bearer ghs_token");
   assertEquals(calledBody, {
     name: "shared-runner-example-bot-42",
@@ -697,7 +845,8 @@ Deno.test("generateJitConfig posts to the repo endpoint and returns the encoded 
 });
 
 Deno.test("generateJitConfig throws with the response status on failure", async () => {
-  const fetchImpl = () => Promise.resolve(new Response("nope", { status: 422 }));
+  const fetchImpl = () =>
+    Promise.resolve(new Response("nope", { status: 422 }));
   let threw = false;
   try {
     await generateJitConfig({ fetchImpl }, "t", "o", "r", ["l"], "n", 1);
@@ -711,8 +860,8 @@ Deno.test("generateJitConfig throws with the response status on failure", async 
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/jit-config.test.ts`
-Expected: FAIL — `Module not found "./jit-config.ts"`.
+Run: `deno test -A src/jit-config.test.ts` Expected: FAIL —
+`Module not found "./jit-config.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -746,7 +895,9 @@ export async function generateJitConfig(
     },
   );
   if (!response.ok) {
-    throw new Error(`generate-jitconfig failed for ${owner}/${repo}: HTTP ${response.status}`);
+    throw new Error(
+      `generate-jitconfig failed for ${owner}/${repo}: HTTP ${response.status}`,
+    );
   }
   const body = await response.json();
   return body.encoded_jit_config as string;
@@ -755,8 +906,7 @@ export async function generateJitConfig(
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/jit-config.test.ts`
-Expected: PASS (2 tests).
+Run: `deno test -A src/jit-config.test.ts` Expected: PASS (2 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -770,12 +920,17 @@ git commit -m "Add generate-jitconfig client"
 ### Task 6: docker run argv builder (pure function)
 
 **Files:**
+
 - Create: `src/docker-run.ts`
 - Test: `src/docker-run.test.ts`
 
 **Interfaces:**
+
 - Consumes: `Config.cacheVolumes` shape from `./config.ts`.
-- Produces: `interface RunSpec { image: string; containerName: string; jitConfig: string; useDockerSocket: boolean; cacheVolumes: { deno: string; npm: string; playwright: string } }`; `buildDockerRunArgs(spec: RunSpec): string[]`. Task 7 consumes this to build the `Deno.Command` argv.
+- Produces:
+  `interface RunSpec { image: string; containerName: string; jitConfig: string; useDockerSocket: boolean; cacheVolumes: { deno: string; npm: string; playwright: string } }`;
+  `buildDockerRunArgs(spec: RunSpec): string[]`. Task 7 consumes this to build
+  the `Deno.Command` argv.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -789,7 +944,11 @@ const BASE_SPEC: RunSpec = {
   containerName: "shared-runner-example-bot-42",
   jitConfig: "base64-blob",
   useDockerSocket: false,
-  cacheVolumes: { deno: "deno-cache", npm: "npm-cache", playwright: "playwright-cache" },
+  cacheVolumes: {
+    deno: "deno-cache",
+    npm: "npm-cache",
+    playwright: "playwright-cache",
+  },
 };
 
 Deno.test("buildDockerRunArgs includes --rm, name, cache mounts, and the JIT config env var", () => {
@@ -801,23 +960,32 @@ Deno.test("buildDockerRunArgs includes --rm, name, cache mounts, and the JIT con
   assertEquals(args.includes("-v"), true);
   assertEquals(args.includes("deno-cache:/home/runner/.cache/deno"), true);
   assertEquals(args.includes("npm-cache:/home/runner/.npm"), true);
-  assertEquals(args.includes("playwright-cache:/home/runner/.cache/ms-playwright"), true);
+  assertEquals(
+    args.includes("playwright-cache:/home/runner/.cache/ms-playwright"),
+    true,
+  );
   assertEquals(args.includes("-e"), true);
   assertEquals(args.includes(`JIT_CONFIG=${BASE_SPEC.jitConfig}`), true);
   assertEquals(args.includes(BASE_SPEC.image), true);
-  assertEquals(args.includes("/var/run/docker.sock:/var/run/docker.sock"), false);
+  assertEquals(
+    args.includes("/var/run/docker.sock:/var/run/docker.sock"),
+    false,
+  );
 });
 
 Deno.test("buildDockerRunArgs mounts the host docker socket when useDockerSocket is true", () => {
   const args = buildDockerRunArgs({ ...BASE_SPEC, useDockerSocket: true });
-  assertEquals(args.includes("/var/run/docker.sock:/var/run/docker.sock"), true);
+  assertEquals(
+    args.includes("/var/run/docker.sock:/var/run/docker.sock"),
+    true,
+  );
 });
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/docker-run.test.ts`
-Expected: FAIL — `Module not found "./docker-run.ts"`.
+Run: `deno test -A src/docker-run.test.ts` Expected: FAIL —
+`Module not found "./docker-run.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -856,8 +1024,7 @@ export function buildDockerRunArgs(spec: RunSpec): string[] {
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/docker-run.test.ts`
-Expected: PASS (2 tests).
+Run: `deno test -A src/docker-run.test.ts` Expected: PASS (2 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -871,12 +1038,20 @@ git commit -m "Add docker run argv builder"
 ### Task 7: Launcher — concurrency gating + end-to-end orchestration
 
 **Files:**
+
 - Create: `src/launcher.ts`
 - Test: `src/launcher.test.ts`
 
 **Interfaces:**
-- Consumes: `WorkflowJobEvent`, `TierConfig` (`./webhook.ts`, `./config.ts`); `InstallationTokenProvider` (`./github-app.ts`); `generateJitConfig` (`./jit-config.ts`); `buildDockerRunArgs` (`./docker-run.ts`); `Config.cacheVolumes`, `Config.runnerGroupId`, `Config.maxConcurrentTotal`.
-- Produces: `interface Launcher { launch(event: WorkflowJobEvent, tier: TierConfig): Promise<void> }`; `createLauncher(config: Config, auth: InstallationTokenProvider, deps: { generateJitConfig: typeof generateJitConfigFn; runDocker: (args: string[]) => Promise<number> }): Launcher`. Task 9 (`server.ts`) consumes `Launcher.launch`.
+
+- Consumes: `WorkflowJobEvent`, `TierConfig` (`./webhook.ts`, `./config.ts`);
+  `InstallationTokenProvider` (`./github-app.ts`); `generateJitConfig`
+  (`./jit-config.ts`); `buildDockerRunArgs` (`./docker-run.ts`);
+  `Config.cacheVolumes`, `Config.runnerGroupId`, `Config.maxConcurrentTotal`.
+- Produces:
+  `interface Launcher { launch(event: WorkflowJobEvent, tier: TierConfig): Promise<void> }`;
+  `createLauncher(config: Config, auth: InstallationTokenProvider, deps: { generateJitConfig: typeof generateJitConfigFn; runDocker: (args: string[]) => Promise<number> }): Launcher`.
+  Task 9 (`server.ts`) consumes `Launcher.launch`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -896,7 +1071,11 @@ const CONFIG: Config = {
   tiers: [],
   maxConcurrentTotal: 2,
   runnerGroupId: 1,
-  cacheVolumes: { deno: "deno-cache", npm: "npm-cache", playwright: "playwright-cache" },
+  cacheVolumes: {
+    deno: "deno-cache",
+    npm: "npm-cache",
+    playwright: "playwright-cache",
+  },
 };
 
 const AUTH: InstallationTokenProvider = {
@@ -970,8 +1149,8 @@ Deno.test("per-tier concurrency cap queues a second launch until the first finis
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/launcher.test.ts`
-Expected: FAIL — `Module not found "./launcher.ts"`.
+Run: `deno test -A src/launcher.test.ts` Expected: FAIL —
+`Module not found "./launcher.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -1074,8 +1253,7 @@ export function createLauncher(
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/launcher.test.ts`
-Expected: PASS (2 tests).
+Run: `deno test -A src/launcher.test.ts` Expected: PASS (2 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -1089,12 +1267,32 @@ git commit -m "Add launcher with per-tier and global concurrency gating"
 ### Task 8: Missed-webhook backstop poller
 
 **Files:**
+
 - Create: `src/backstop.ts`
 - Test: `src/backstop.test.ts`
 
 **Interfaces:**
-- Consumes: `Config.installations`, `InstallationTokenProvider`, `DedupTracker.seen`, `Launcher.launch`, `matchTier` (`./webhook.ts`).
-- Produces: `pollOnce(config: Config, auth: InstallationTokenProvider, dedup: DedupTracker, launcher: Launcher, deps: { fetchImpl?: typeof fetch }): Promise<number>` — returns count of jobs launched this poll. Task 9 wires this into a `setInterval`.
+
+- Consumes: `Config.tiers`, `InstallationTokenProvider`, `DedupTracker.seen`,
+  `Launcher.launch`, `matchTier`/`WorkflowJobEvent` (`./webhook.ts`).
+- Produces: `interface RepoRef { owner: string; repo: string }`;
+  `pollOnce(config: Config, auth: InstallationTokenProvider, dedup: DedupTracker, launcher: Launcher, repos: RepoRef[], deps: { fetchImpl?: typeof fetch }): Promise<number>`
+  — returns count of jobs launched this poll. `repos` is supplied by the
+  caller (Task 9), not read from `Config`, because GitHub has no org-wide
+  "list queued jobs" endpoint — enumerating queued work requires a call
+  per repository, so the poller needs an explicit repo list rather than
+  deriving one from `Config.installations` (which only tracks
+  owner→installation mappings, not which repos each installation covers).
+  Task 9 wires this into a `setInterval`.
+
+GitHub's REST API has no endpoint that lists queued jobs across an org or
+installation directly. The correct shape is two calls per repo: list queued
+*runs* (`GET /repos/{owner}/{repo}/actions/runs?status=queued`, response
+`{ workflow_runs: [{ id, ... }] }`), then for each run list its *jobs*
+(`GET /repos/{owner}/{repo}/actions/runs/{run_id}/jobs?filter=latest`,
+response `{ jobs: [{ id, status, labels, ... }] }`) and filter to
+`status === "queued"`. Tier matching reuses `matchTier` from Task 3 rather
+than re-implementing label logic.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1126,24 +1324,31 @@ const CONFIG: Config = {
   cacheVolumes: { deno: "d", npm: "n", playwright: "p" },
 };
 
-const AUTH: InstallationTokenProvider = { getInstallationToken: () => Promise.resolve("ghs_token") };
+const AUTH: InstallationTokenProvider = {
+  getInstallationToken: () => Promise.resolve("ghs_token"),
+};
 
-Deno.test("pollOnce launches queued jobs it hasn't seen and skips ones it has", async () => {
-  const fetchImpl = () =>
-    Promise.resolve(
-      new Response(
-        JSON.stringify({
-          total_count: 1,
-          workflow_runs: [
-            {
-              id: 1,
-              repository: { name: "example-bot", owner: { login: "iumalabs" } },
-            },
-          ],
-        }),
-        { status: 200 },
-      ),
-    );
+Deno.test("pollOnce launches a queued job it hasn't seen, then skips it on a repeat poll", async () => {
+  const fetchImpl = (url: string | URL) => {
+    const urlStr = url.toString();
+    if (urlStr.endsWith("/repos/iumalabs/example-bot/actions/runs?status=queued")) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ total_count: 1, workflow_runs: [{ id: 500 }] }), { status: 200 }),
+      );
+    }
+    if (urlStr.endsWith("/repos/iumalabs/example-bot/actions/runs/500/jobs?filter=latest")) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            total_count: 1,
+            jobs: [{ id: 99, status: "queued", labels: ["self-hosted", "general"] }],
+          }),
+          { status: 200 },
+        ),
+      );
+    }
+    throw new Error(`unexpected fetch: ${urlStr}`);
+  };
   const dedup = new DedupTracker(60_000);
   const launched: number[] = [];
   const launcher: Launcher = {
@@ -1152,21 +1357,22 @@ Deno.test("pollOnce launches queued jobs it hasn't seen and skips ones it has", 
       return Promise.resolve();
     },
   };
-  const count = await pollOnce(CONFIG, AUTH, dedup, launcher, { fetchImpl });
+  const repos = [{ owner: "iumalabs", repo: "example-bot" }];
+
+  const count = await pollOnce(CONFIG, AUTH, dedup, launcher, repos, { fetchImpl });
   assertEquals(count, 1);
-  assertEquals(launched, [1]);
+  assertEquals(launched, [99]);
+
+  const count2 = await pollOnce(CONFIG, AUTH, dedup, launcher, repos, { fetchImpl });
+  assertEquals(count2, 0);
+  assertEquals(launched, [99]);
 });
 ```
 
-Note: this test intentionally exercises only the "found one queued run, launch it" path with a
-simplified single-call fetch stub (repo `workflow_job` label filtering is server-side via the
-`?labels=` query parameter GitHub's search API accepts, not re-validated client-side — the
-backstop trusts the same tier labels it requested).
-
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `deno test -A src/backstop.test.ts`
-Expected: FAIL — `Module not found "./backstop.ts"`.
+Run: `deno test -A src/backstop.test.ts` Expected: FAIL —
+`Module not found "./backstop.ts"`.
 
 - [ ] **Step 3: Write minimal implementation**
 
@@ -1176,11 +1382,21 @@ import type { Config } from "./config.ts";
 import type { DedupTracker } from "./dedup.ts";
 import type { InstallationTokenProvider } from "./github-app.ts";
 import type { Launcher } from "./launcher.ts";
-import type { WorkflowJobEvent } from "./webhook.ts";
+import { matchTier, type WorkflowJobEvent } from "./webhook.ts";
+
+export interface RepoRef {
+  owner: string;
+  repo: string;
+}
 
 interface QueuedRun {
   id: number;
-  repository: { name: string; owner: { login: string } };
+}
+
+interface QueuedJob {
+  id: number;
+  status: string;
+  labels: string[];
 }
 
 export async function pollOnce(
@@ -1188,29 +1404,43 @@ export async function pollOnce(
   auth: InstallationTokenProvider,
   dedup: DedupTracker,
   launcher: Launcher,
+  repos: RepoRef[],
   deps: { fetchImpl?: typeof fetch } = {},
 ): Promise<number> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   let launchedCount = 0;
 
-  for (const installation of config.installations) {
-    const token = await auth.getInstallationToken(installation.owner);
-    for (const tier of config.tiers) {
-      const labelQuery = tier.labels.join(",");
-      const response = await fetchImpl(
-        `https://api.github.com/orgs/${installation.owner}/actions/runners?labels=${labelQuery}`,
-        { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } },
+  for (const { owner, repo } of repos) {
+    const token = await auth.getInstallationToken(owner);
+    const authHeaders = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" };
+
+    const runsResponse = await fetchImpl(
+      `https://api.github.com/repos/${owner}/${repo}/actions/runs?status=queued`,
+      { headers: authHeaders },
+    );
+    if (!runsResponse.ok) continue;
+    const runsBody = await runsResponse.json();
+    const runs: QueuedRun[] = runsBody.workflow_runs ?? [];
+
+    for (const run of runs) {
+      const jobsResponse = await fetchImpl(
+        `https://api.github.com/repos/${owner}/${repo}/actions/runs/${run.id}/jobs?filter=latest`,
+        { headers: authHeaders },
       );
-      if (!response.ok) continue;
-      const body = await response.json();
-      const runs: QueuedRun[] = body.workflow_runs ?? [];
-      for (const run of runs) {
-        if (dedup.seen(run.id)) continue;
+      if (!jobsResponse.ok) continue;
+      const jobsBody = await jobsResponse.json();
+      const jobs: QueuedJob[] = jobsBody.jobs ?? [];
+
+      for (const job of jobs) {
+        if (job.status !== "queued") continue;
+        if (dedup.seen(job.id)) continue;
         const event: WorkflowJobEvent = {
           action: "queued",
-          workflow_job: { id: run.id, labels: tier.labels, run_id: run.id },
-          repository: run.repository,
+          workflow_job: { id: job.id, labels: job.labels, run_id: run.id },
+          repository: { name: repo, owner: { login: owner } },
         };
+        const tier = matchTier(event, config.tiers);
+        if (!tier) continue;
         await launcher.launch(event, tier);
         launchedCount++;
       }
@@ -1222,8 +1452,7 @@ export async function pollOnce(
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `deno test -A src/backstop.test.ts`
-Expected: PASS (1 test).
+Run: `deno test -A src/backstop.test.ts` Expected: PASS (1 test).
 
 - [ ] **Step 5: Commit**
 
@@ -1237,67 +1466,101 @@ git commit -m "Add missed-webhook backstop poller"
 ### Task 9: HTTP server wiring (main entrypoint)
 
 **Files:**
+
 - Create: `src/server.ts`
 
 **Interfaces:**
-- Consumes: everything from Tasks 1–8 (`loadConfig`, `verifySignature`, `parseWorkflowJobEvent`, `matchTier`, `DedupTracker`, `createAppAuth`, `createLauncher`, `pollOnce`).
-- Produces: a `main()` function run when the module is executed directly; no other module depends on this one (it is the composition root).
 
-This task is integration wiring, not new logic — no new unit tests (all the logic it calls is
-already tested in Tasks 1–8). Verification is manual (Step 3 below), matching the spec's rollout
-approach of validating against a real repo before relying on automated coverage alone.
+- Consumes: everything from Tasks 1–8 (`loadConfig`, `verifySignature`,
+  `parseWorkflowJobEvent`, `matchTier`, `DedupTracker`, `createAppAuth`,
+  `createLauncher`, `pollOnce`).
+- Produces: a `main()` function run when the module is executed directly; no
+  other module depends on this one (it is the composition root).
+
+This task is integration wiring, not new logic — no new unit tests (all the
+logic it calls is already tested in Tasks 1–8). Verification is manual (Step 3
+below), matching the spec's rollout approach of validating against a real repo
+before relying on automated coverage alone.
 
 - [ ] **Step 1: Write `src/server.ts`**
 
 ```typescript
 // src/server.ts
 import { loadConfig } from "./config.ts";
-import { matchTier, parseWorkflowJobEvent, verifySignature } from "./webhook.ts";
+import {
+  matchTier,
+  parseWorkflowJobEvent,
+  verifySignature,
+} from "./webhook.ts";
 import { DedupTracker } from "./dedup.ts";
 import { createAppAuth } from "./github-app.ts";
 import { createLauncher } from "./launcher.ts";
 import { pollOnce } from "./backstop.ts";
 
 async function runDocker(args: string[]): Promise<number> {
-  const command = new Deno.Command("docker", { args, stdout: "piped", stderr: "piped" });
+  const command = new Deno.Command("docker", {
+    args,
+    stdout: "piped",
+    stderr: "piped",
+  });
   const { code, stdout, stderr } = await command.output();
   if (code !== 0) {
-    console.error(`docker ${args[0]} failed (exit ${code}):`, new TextDecoder().decode(stderr));
+    console.error(
+      `docker ${args[0]} failed (exit ${code}):`,
+      new TextDecoder().decode(stderr),
+    );
   } else {
     console.log(new TextDecoder().decode(stdout));
   }
   return code;
 }
 
-export function main(env: Record<string, string | undefined> = Deno.env.toObject()): void {
+export function main(
+  env: Record<string, string | undefined> = Deno.env.toObject(),
+): void {
   const config = loadConfig(env);
   const auth = createAppAuth(config);
   const launcher = createLauncher(config, auth, { runDocker });
   const dedup = new DedupTracker(10 * 60 * 1000);
 
   Deno.serve({ port: Number(env.PORT ?? "8787") }, async (request) => {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/webhook") {
+    if (
+      request.method !== "POST" || new URL(request.url).pathname !== "/webhook"
+    ) {
       return new Response("not found", { status: 404 });
     }
     const payload = await request.text();
-    const valid = await verifySignature(payload, request.headers.get("x-hub-signature-256"), config.webhookSecret);
+    const valid = await verifySignature(
+      payload,
+      request.headers.get("x-hub-signature-256"),
+      config.webhookSecret,
+    );
     if (!valid) return new Response("invalid signature", { status: 401 });
 
     const event = parseWorkflowJobEvent(payload);
-    if (!event || event.action !== "queued") return new Response("ignored", { status: 202 });
+    if (!event || event.action !== "queued") {
+      return new Response("ignored", { status: 202 });
+    }
 
     const tier = matchTier(event, config.tiers);
     if (!tier) return new Response("no matching tier", { status: 202 });
 
-    if (dedup.seen(event.workflow_job.id)) return new Response("duplicate", { status: 202 });
+    if (dedup.seen(event.workflow_job.id)) {
+      return new Response("duplicate", { status: 202 });
+    }
 
-    launcher.launch(event, tier).catch((err) => console.error("launch failed:", err));
+    launcher.launch(event, tier).catch((err) =>
+      console.error("launch failed:", err)
+    );
     return new Response("accepted", { status: 202 });
   });
 
+  const repos = JSON.parse(env.GITHUB_REPOS ?? "[]") as { owner: string; repo: string }[];
   const BACKSTOP_INTERVAL_MS = 5 * 60 * 1000;
   setInterval(() => {
-    pollOnce(config, auth, dedup, launcher).catch((err) => console.error("backstop poll failed:", err));
+    pollOnce(config, auth, dedup, launcher, repos).catch((err) =>
+      console.error("backstop poll failed:", err)
+    );
   }, BACKSTOP_INTERVAL_MS);
 }
 
@@ -1308,13 +1571,15 @@ if (import.meta.main) {
 
 - [ ] **Step 2: Type-check**
 
-Run: `deno check src/server.ts`
-Expected: no errors.
+Run: `deno check src/server.ts` Expected: no errors.
 
 - [ ] **Step 3: Manual smoke test**
 
-Run: `PORT=8787 GITHUB_APP_ID=1 GITHUB_APP_PRIVATE_KEY=... WEBHOOK_SECRET=test GITHUB_INSTALLATIONS='[]' MAX_CONCURRENT_TOTAL=1 TIER_GENERAL_MAX_CONCURRENT=1 TIER_DOCKER_MAX_CONCURRENT=1 TIER_DEPLOY_MAX_CONCURRENT=1 IMAGE_RUNNER_BASE=x IMAGE_RUNNER_DOCKER=y deno run -A src/server.ts` then `curl -X POST localhost:8787/webhook -d '{}'`.
-Expected: HTTP 401 (bad signature) — confirms the server starts and the signature check runs before touching GitHub.
+Run:
+`PORT=8787 GITHUB_APP_ID=1 GITHUB_APP_PRIVATE_KEY=... WEBHOOK_SECRET=test GITHUB_INSTALLATIONS='[]' MAX_CONCURRENT_TOTAL=1 TIER_GENERAL_MAX_CONCURRENT=1 TIER_DOCKER_MAX_CONCURRENT=1 TIER_DEPLOY_MAX_CONCURRENT=1 IMAGE_RUNNER_BASE=x IMAGE_RUNNER_DOCKER=y deno run -A src/server.ts`
+then `curl -X POST localhost:8787/webhook -d '{}'`. Expected: HTTP 401 (bad
+signature) — confirms the server starts and the signature check runs before
+touching GitHub.
 
 - [ ] **Step 4: Commit**
 
@@ -1328,12 +1593,16 @@ git commit -m "Wire orchestrator HTTP server and backstop poll loop"
 ### Task 10: `runner-base` Docker image
 
 **Files:**
+
 - Create: `docker/runner-base/Dockerfile`
 - Create: `docker/runner-base/entrypoint.sh`
 
 **Interfaces:**
-- Consumes: `JIT_CONFIG` env var (set by Task 6/7's `docker run -e JIT_CONFIG=...`).
-- Produces: an image tagged as `IMAGE_RUNNER_BASE` in `deploy/orchestrator.env` (Task 13); consumed as the base layer by Task 11's `runner-docker` image.
+
+- Consumes: `JIT_CONFIG` env var (set by Task 6/7's
+  `docker run -e JIT_CONFIG=...`).
+- Produces: an image tagged as `IMAGE_RUNNER_BASE` in `deploy/orchestrator.env`
+  (Task 13); consumed as the base layer by Task 11's `runner-docker` image.
 
 - [ ] **Step 1: Write `docker/runner-base/entrypoint.sh`**
 
@@ -1393,18 +1662,22 @@ WORKDIR /home/runner/actions-runner
 ENTRYPOINT ["./entrypoint.sh"]
 ```
 
-Node 22 and Node 24 are deliberately **not** installed system-wide here — every one of the six
-projects' workflows installs its own Node version via `actions/setup-node` as a workflow step,
-same as on `ubuntu-latest` today; the runner image only needs to provide the OS + `actions/runner`
-+ Deno + `gh`, matching what each project's own workflow already assumes it has to set up itself.
+Node 22 and Node 24 are deliberately **not** installed system-wide here — every
+one of the six projects' workflows installs its own Node version via
+`actions/setup-node` as a workflow step, same as on `ubuntu-latest` today; the
+runner image only needs to provide the OS + `actions/runner`
 
-- [ ] **Step 3: Build and smoke-test locally**
+- Deno + `gh`, matching what each project's own workflow already assumes it has
+  to set up itself.
 
-Run: `docker build -t runner-base:latest docker/runner-base`
-Expected: image builds without error.
+* [ ] **Step 3: Build and smoke-test locally**
+
+Run: `docker build -t runner-base:latest docker/runner-base` Expected: image
+builds without error.
 
 Run: `docker run --rm runner-base:latest 2>&1 | head -5` (no `JIT_CONFIG` set)
-Expected: prints `JIT_CONFIG env var is required` and exits non-zero — confirms the entrypoint guard works before wiring real GitHub credentials.
+Expected: prints `JIT_CONFIG env var is required` and exits non-zero — confirms
+the entrypoint guard works before wiring real GitHub credentials.
 
 - [ ] **Step 4: Commit**
 
@@ -1418,11 +1691,14 @@ git commit -m "Add runner-base Docker image"
 ### Task 11: `runner-docker` image
 
 **Files:**
+
 - Create: `docker/runner-docker/Dockerfile`
 
 **Interfaces:**
+
 - Consumes: `runner-base:latest` (Task 10) as its `FROM` base.
-- Produces: an image tagged as `IMAGE_RUNNER_DOCKER` in `deploy/orchestrator.env` (Task 13).
+- Produces: an image tagged as `IMAGE_RUNNER_DOCKER` in
+  `deploy/orchestrator.env` (Task 13).
 
 - [ ] **Step 1: Write `docker/runner-docker/Dockerfile`**
 
@@ -1439,17 +1715,22 @@ RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /usr/share/keyrin
 USER runner
 ```
 
-`docker-ce-cli` only — no `docker-ce` daemon package — this container talks to the **host's**
-Docker daemon through the socket Task 6/7 mounts at `/var/run/docker.sock` (Docker-outside-of-
-Docker per spec §3), it does not run its own nested daemon.
+`docker-ce-cli` only — no `docker-ce` daemon package — this container talks to
+the **host's** Docker daemon through the socket Task 6/7 mounts at
+`/var/run/docker.sock` (Docker-outside-of- Docker per spec §3), it does not run
+its own nested daemon.
 
 - [ ] **Step 2: Build and smoke-test locally**
 
-Run: `docker build -t runner-docker:latest docker/runner-docker`
-Expected: image builds without error.
+Run: `docker build -t runner-docker:latest docker/runner-docker` Expected: image
+builds without error.
 
-Run: `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint docker runner-docker:latest ps`
-Expected: prints the host's running containers (proves the socket-mounted CLI can reach the host daemon) — replace `--entrypoint docker ... ps` with the image's real entrypoint once `JIT_CONFIG` wiring is tested end-to-end in Task 13's runbook.
+Run:
+`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint docker runner-docker:latest ps`
+Expected: prints the host's running containers (proves the socket-mounted CLI
+can reach the host daemon) — replace `--entrypoint docker ... ps` with the
+image's real entrypoint once `JIT_CONFIG` wiring is tested end-to-end in Task
+13's runbook.
 
 - [ ] **Step 3: Commit**
 
@@ -1463,11 +1744,16 @@ git commit -m "Add runner-docker image with host Docker socket CLI"
 ### Task 12: Cache-volume prune script
 
 **Files:**
+
 - Create: `scripts/prune-caches.sh`
 
 **Interfaces:**
-- Consumes: the three named Docker volumes created by Task 13's compose file (`deno-cache`, `npm-cache`, `playwright-cache`).
-- Produces: nothing consumed by other tasks — a standalone cron-invoked script (spec §4: "periodic prune job... exact cap and retention policy is a tuning detail").
+
+- Consumes: the three named Docker volumes created by Task 13's compose file
+  (`deno-cache`, `npm-cache`, `playwright-cache`).
+- Produces: nothing consumed by other tasks — a standalone cron-invoked script
+  (spec §4: "periodic prune job... exact cap and retention policy is a tuning
+  detail").
 
 - [ ] **Step 1: Write `scripts/prune-caches.sh`**
 
@@ -1492,8 +1778,10 @@ done
 
 - [ ] **Step 2: Make executable and dry-run against a scratch volume**
 
-Run: `chmod +x scripts/prune-caches.sh && docker volume create deno-cache && MAX_AGE_DAYS=14 ./scripts/prune-caches.sh`
-Expected: prints "Pruning deno-cache..." (and the other two) with no errors, even against empty/fresh volumes.
+Run:
+`chmod +x scripts/prune-caches.sh && docker volume create deno-cache && MAX_AGE_DAYS=14 ./scripts/prune-caches.sh`
+Expected: prints "Pruning deno-cache..." (and the other two) with no errors,
+even against empty/fresh volumes.
 
 - [ ] **Step 3: Commit**
 
@@ -1507,13 +1795,17 @@ git commit -m "Add cache volume prune script"
 ### Task 13: Deployment config + operator runbook
 
 **Files:**
+
 - Create: `deploy/docker-compose.yml`
 - Create: `deploy/orchestrator.env.example`
 - Create: `deploy/cloudflared-config.yml.example`
 - Create: `deploy/RUNBOOK.md`
 
 **Interfaces:**
-- Consumes: `src/server.ts` (Task 9) as the orchestrator container's entrypoint; `runner-base`/`runner-docker` images (Tasks 10–11) referenced by tag in `orchestrator.env.example`.
+
+- Consumes: `src/server.ts` (Task 9) as the orchestrator container's entrypoint;
+  `runner-base`/`runner-docker` images (Tasks 10–11) referenced by tag in
+  `orchestrator.env.example`.
 - Produces: nothing (terminal task — this is what an operator runs).
 
 - [ ] **Step 1: Write `deploy/orchestrator.env.example`**
@@ -1523,6 +1815,7 @@ GITHUB_APP_ID=
 GITHUB_APP_PRIVATE_KEY=
 WEBHOOK_SECRET=
 GITHUB_INSTALLATIONS=[{"owner":"iumalabs","installationId":0},{"owner":"maksimyugai","installationId":0}]
+GITHUB_REPOS=[{"owner":"iumalabs","repo":"example-web"},{"owner":"iumalabs","repo":"example-bot"},{"owner":"iumalabs","repo":"example-site"},{"owner":"maksimyugai","repo":"example-game"},{"owner":"maksimyugai","repo":"example-pdf"},{"owner":"maksimyugai","repo":"example-api"}]
 MAX_CONCURRENT_TOTAL=4
 TIER_GENERAL_MAX_CONCURRENT=3
 TIER_DOCKER_MAX_CONCURRENT=2
@@ -1590,35 +1883,41 @@ ingress:
 ## One-time setup
 
 1. Create a GitHub App ("shared-runner-orchestrator"):
-   - Permissions: **Self-hosted runners: Read and write**, **Actions: Read-only**.
+   - Permissions: **Self-hosted runners: Read and write**, **Actions:
+     Read-only**.
    - Subscribe to webhook event: **Workflow job**.
    - Webhook URL: `https://runner-webhook.<your-domain>/webhook` (matches the
      cloudflared ingress hostname below).
    - Generate a webhook secret; save it as `WEBHOOK_SECRET`.
-   - Generate a private key (PEM); save its contents as `GITHUB_APP_PRIVATE_KEY`.
+   - Generate a private key (PEM); save its contents as
+     `GITHUB_APP_PRIVATE_KEY`.
    - Note the App ID; save as `GITHUB_APP_ID`.
 2. Install the App:
    - On the `iumalabs` org, selecting: example-web, example-bot, example-site. Note the
-     installation ID from the URL after installing (or `gh api /orgs/iumalabs/installation`).
+     installation ID from the URL after installing (or
+     `gh api /orgs/iumalabs/installation`).
    - On the personal `maksimyugai` account, selecting: example-game,
-     example-pdf, example-api. Note that installation ID too.
+     example-pdf, example-api. Note that installation ID
+     too.
    - Fill both into `GITHUB_INSTALLATIONS` in `orchestrator.env`.
 3. Create a Cloudflare Tunnel (`cloudflared tunnel create shared-runner`), point
    `runner-webhook.<your-domain>` at it, fill the tunnel ID into
    `cloudflared-config.yml` (copied from `cloudflared-config.yml.example`).
 4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
    from steps 1–2.
-5. Build the runner images: `docker build -t runner-base:latest docker/runner-base`
-   and `docker build -t runner-docker:latest docker/runner-docker`.
+5. Build the runner images:
+   `docker build -t runner-base:latest docker/runner-base` and
+   `docker build -t runner-docker:latest docker/runner-docker`.
 6. `docker compose -f deploy/docker-compose.yml up -d`.
-7. Add `MAX_AGE_DAYS=14 0 3 * * * /path/to/scripts/prune-caches.sh` to host crontab.
+7. Add `MAX_AGE_DAYS=14 0 3 * * * /path/to/scripts/prune-caches.sh` to host
+   crontab.
 
 ## Rollout order (spec §7)
 
-1. Add `runs-on: [self-hosted, general]` to **example-bot**'s `ci.yml` only — it has
-   no deploy/migrate jobs in Actions at all, so this is the lowest-blast-radius
-   first test. Push a PR, confirm the job picks up a self-hosted runner and
-   completes.
+1. Add `runs-on: [self-hosted, general]` to **example-bot**'s `ci.yml` only — it
+   has no deploy/migrate jobs in Actions at all, so this is the
+   lowest-blast-radius first test. Push a PR, confirm the job picks up a
+   self-hosted runner and completes.
 2. Repeat for the remaining five repos' `general`-tier CI jobs once example-bot's
    has run cleanly for a few PRs.
 3. Add `runs-on: [self-hosted, docker]` to example-web's `gitleaks` job. Confirm
@@ -1634,9 +1933,9 @@ ingress:
 - **`generate-jitconfig` returns 404**: the App isn't installed on that repo's
   owner, or `GITHUB_INSTALLATIONS` has the wrong `installationId`.
 - **Container exits immediately with "JIT_CONFIG env var is required"**: the
-  launcher failed before reaching `docker run` — check orchestrator logs for
-  the `generate-jitconfig failed` or `Failed to mint installation token`
-  error that precedes it.
+  launcher failed before reaching `docker run` — check orchestrator logs for the
+  `generate-jitconfig failed` or `Failed to mint installation token` error that
+  precedes it.
 ```
 
 - [ ] **Step 5: Commit**
