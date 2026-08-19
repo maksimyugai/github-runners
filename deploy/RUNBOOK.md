@@ -79,21 +79,22 @@ the job on GitHub-hosted runners.
    separate files on purpose (least privilege — see step 3's note); don't merge
    them.
 
-   **If you keep secrets in pass-cli instead of pasting them by hand:** fill in
-   only the non-secret fields in `orchestrator.env` (leave
-   `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, and `cloudflared.env`'s
-   `TUNNEL_TOKEN` blank — both files still need to exist, copied from their
-   `.example`s, before running the script below), edit the three `pass://...`
-   paths at the top of `deploy/fetch-secrets.sh` to match your vault layout,
-   then run:
+   **If you keep values in pass-cli instead of pasting them by hand:** fill in
+   only the remaining fields in `orchestrator.env` (`GITHUB_INSTALLATIONS`,
+   `GITHUB_REPOS`, tier/concurrency settings, image tags — leave
+   `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, and
+   `cloudflared.env`'s `TUNNEL_TOKEN` blank; both files still need to exist,
+   copied from their `.example`s, before running the script below), edit the
+   four `pass://...` paths at the top of `deploy/fetch-secrets.sh` to match your
+   vault layout, then run:
    ```bash
    chmod +x deploy/fetch-secrets.sh
    ./deploy/fetch-secrets.sh
    ```
-   This fetches the private key (flattening it the same way the manual step
-   above describes) and webhook secret into `orchestrator.env`, and the tunnel
-   token into `cloudflared.env` — without disturbing the non-secret fields you
-   already filled in. Re-run it any time a secret rotates in pass-cli.
+   This fetches the App ID, private key (flattening it the same way the manual
+   step above describes), and webhook secret into `orchestrator.env`, and the
+   tunnel token into `cloudflared.env` — without disturbing the other fields you
+   already filled in. Re-run it any time a value rotates in pass-cli.
 5. Point the stack at your real container engine — Docker and rootless Podman
    both work, but this needs setting explicitly:
    - Copy `deploy/.env.example` to `deploy/.env`.

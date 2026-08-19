@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Pulls the orchestrator's secrets from pass-cli and writes them into two
+# Pulls the orchestrator's config from pass-cli and writes it into two
 # separate env files, kept apart on purpose so each container only ever sees
 # the secrets it actually needs:
-#   - deploy/orchestrator.env: GitHub App private key + webhook secret
+#   - deploy/orchestrator.env: GitHub App ID + private key + webhook secret
 #   - deploy/cloudflared.env:  Cloudflare Tunnel token
 #
 # Run once after copying both *.env.example files to their real names and
-# filling in the non-secret fields in orchestrator.env (GITHUB_APP_ID,
-# GITHUB_INSTALLATIONS, GITHUB_REPOS, tier/concurrency settings, image tags)
-# — this script only touches the secret fields it owns, so it won't clobber
-# anything else. Re-run any time a secret rotates in pass-cli; idempotent.
+# filling in the remaining non-secret fields in orchestrator.env
+# (GITHUB_INSTALLATIONS, GITHUB_REPOS, tier/concurrency settings, image tags)
+# — this script only touches the fields it owns, so it won't clobber
+# anything else. Re-run any time a value rotates in pass-cli; idempotent.
 
+APP_ID_PATH="pass://Homelab/github-runners/app-id"
 PRIVATE_KEY_PATH="pass://Homelab/github-runners/private-key"
 WEBHOOK_SECRET_PATH="pass://Homelab/github-runners/webhook-secret"
 TUNNEL_TOKEN_PATH="pass://Homelab/github-runners/cf-tunnel-token"
@@ -45,6 +46,10 @@ set_env_var() {
   ' "$file" > "${file}.tmp"
   mv "${file}.tmp" "$file"
 }
+
+echo "Fetching GitHub App ID..."
+app_id="$(pass-cli item view "$APP_ID_PATH")"
+set_env_var "$ORCHESTRATOR_ENV_FILE" "GITHUB_APP_ID" "$app_id"
 
 echo "Fetching GitHub App private key..."
 # Flatten to one line with literal \n — see config.ts's loadConfig, which
