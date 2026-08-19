@@ -24,7 +24,10 @@ export interface Config {
   cacheVolumes: { deno: string; npm: string; playwright: string };
 }
 
-function required(env: Record<string, string | undefined>, key: string): string {
+function required(
+  env: Record<string, string | undefined>,
+  key: string,
+): string {
   const value = env[key];
   if (!value) throw new Error(`Missing required env var: ${key}`);
   return value;
@@ -34,7 +37,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   const githubAppId = required(env, "GITHUB_APP_ID");
   const githubAppPrivateKeyPem = required(env, "GITHUB_APP_PRIVATE_KEY");
   const webhookSecret = required(env, "WEBHOOK_SECRET");
-  const installations = JSON.parse(required(env, "GITHUB_INSTALLATIONS")) as InstallationConfig[];
+  const installations = JSON.parse(
+    required(env, "GITHUB_INSTALLATIONS"),
+  ) as InstallationConfig[];
   const runnerBaseImage = required(env, "IMAGE_RUNNER_BASE");
   const runnerDockerImage = required(env, "IMAGE_RUNNER_DOCKER");
 
@@ -70,6 +75,10 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     tiers,
     maxConcurrentTotal: Number(required(env, "MAX_CONCURRENT_TOTAL")),
     runnerGroupId: 1,
-    cacheVolumes: { deno: "deno-cache", npm: "npm-cache", playwright: "playwright-cache" },
+    cacheVolumes: {
+      deno: "deno-cache",
+      npm: "npm-cache",
+      playwright: "playwright-cache",
+    },
   };
 }

@@ -3,7 +3,8 @@ import { loadConfig } from "./config.ts";
 
 const BASE_ENV = {
   GITHUB_APP_ID: "123456",
-  GITHUB_APP_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
+  GITHUB_APP_PRIVATE_KEY:
+    "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
   WEBHOOK_SECRET: "s3cret",
   GITHUB_INSTALLATIONS: JSON.stringify([
     { owner: "iumalabs", installationId: 111 },
@@ -21,11 +22,20 @@ Deno.test("loadConfig parses a complete environment", () => {
   const config = loadConfig(BASE_ENV);
   assertEquals(config.githubAppId, "123456");
   assertEquals(config.installations.length, 2);
-  assertEquals(config.installations[0], { owner: "iumalabs", installationId: 111 });
+  assertEquals(config.installations[0], {
+    owner: "iumalabs",
+    installationId: 111,
+  });
   assertEquals(config.maxConcurrentTotal, 4);
   assertEquals(config.tiers.find((t) => t.name === "deploy")?.maxConcurrent, 1);
-  assertEquals(config.tiers.find((t) => t.name === "docker")?.useDockerSocket, true);
-  assertEquals(config.tiers.find((t) => t.name === "general")?.useDockerSocket, false);
+  assertEquals(
+    config.tiers.find((t) => t.name === "docker")?.useDockerSocket,
+    true,
+  );
+  assertEquals(
+    config.tiers.find((t) => t.name === "general")?.useDockerSocket,
+    false,
+  );
   assertEquals(config.runnerGroupId, 1);
 });
 
