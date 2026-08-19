@@ -489,7 +489,7 @@ git commit -m "Add webhook signature verification and tier matching"
 
 ```typescript
 // src/github-app.test.ts
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertRejects } from "@std/assert";
 import { createAppAuth } from "./github-app.ts";
 import type { Config } from "./config.ts";
 
@@ -552,8 +552,6 @@ Deno.test("getInstallationToken throws for an unconfigured owner", async () => {
   const auth = createAppAuth(CONFIG, { signJwt: () => Promise.resolve("x") });
   await assertRejects(() => auth.getInstallationToken("unknown-owner"));
 });
-
-import { assertRejects } from "@std/assert";
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
