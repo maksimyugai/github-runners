@@ -7,8 +7,15 @@ services:
     # No `ports:` on purpose — cloudflared reaches the orchestrator over the
     # compose-internal network (http://orchestrator:8787), so the host needs no
     # inbound exposure at all.
+    # HOST_DOCKER_SOCKET_PATH comes from deploy/.env (Compose's own top-level
+    # env file, auto-loaded for ${...} substitution in this YAML — a
+    # different mechanism from the `env_file:` used above for the
+    # orchestrator's own process environment). Real Docker: leave the
+    # default. Rootless Podman: point it at that user's socket, e.g.
+    # /run/user/1000/podman/podman.sock. Keep this in sync with
+    # HOST_DOCKER_SOCKET_PATH in orchestrator.env — see deploy/RUNBOOK.md.
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOST_DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
     restart: unless-stopped
 
   cloudflared:

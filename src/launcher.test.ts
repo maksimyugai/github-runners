@@ -58,6 +58,32 @@ Deno.test("launch calls generateJitConfig then runDocker with the resulting args
   assertEquals(calls[1].includes("JIT_CONFIG=blob"), true);
 });
 
+Deno.test("launch threads hostSocketPath into the RunSpec for docker-tier launches", async () => {
+  const dockerTier: TierConfig = {
+    name: "docker",
+    image: "runner-docker:latest",
+    labels: ["self-hosted", "docker"],
+    maxConcurrent: 1,
+    useDockerSocket: true,
+  };
+  let capturedArgs: string[] = [];
+  const launcher = createLauncher(CONFIG, AUTH, {
+    generateJitConfig: () => Promise.resolve("blob"),
+    runDocker: (args) => {
+      capturedArgs = args;
+      return Promise.resolve(0);
+    },
+    hostSocketPath: "/run/user/1000/podman/podman.sock",
+  });
+  await launcher.launch(event(9), dockerTier);
+  assertEquals(
+    capturedArgs.includes(
+      "/run/user/1000/podman/podman.sock:/var/run/docker.sock",
+    ),
+    true,
+  );
+});
+
 Deno.test("a second launch for a job already in flight is a no-op, not a queued launch", async () => {
   let jitCalls = 0;
   let dockerCalls = 0;

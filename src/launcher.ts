@@ -42,6 +42,7 @@ export function createLauncher(
   deps: {
     generateJitConfig?: GenerateJitConfigFn;
     runDocker: (args: string[]) => Promise<number>;
+    hostSocketPath?: string;
     dockerSocketGid?: string;
   },
 ): Launcher {
@@ -91,6 +92,9 @@ export function createLauncher(
           containerName: runnerName,
           jitConfig,
           useDockerSocket: tier.useDockerSocket,
+          hostSocketPath: tier.useDockerSocket
+            ? deps.hostSocketPath
+            : undefined,
           dockerSocketGid: tier.useDockerSocket
             ? deps.dockerSocketGid
             : undefined,

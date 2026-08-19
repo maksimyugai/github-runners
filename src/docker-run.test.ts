@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertThrows } from "@std/assert";
 import { buildDockerRunArgs, type RunSpec } from "./docker-run.ts";
 
 const BASE_SPEC: RunSpec = {
@@ -40,11 +40,39 @@ Deno.test("buildDockerRunArgs includes --rm, name, cache mounts, and the JIT con
   );
 });
 
-Deno.test("buildDockerRunArgs mounts the host docker socket when useDockerSocket is true", () => {
-  const args = buildDockerRunArgs({ ...BASE_SPEC, useDockerSocket: true });
+Deno.test("buildDockerRunArgs mounts the given host socket path at the fixed internal path when useDockerSocket is true", () => {
+  const args = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: true,
+    hostSocketPath: "/var/run/docker.sock",
+  });
   assertEquals(
     args.includes("/var/run/docker.sock:/var/run/docker.sock"),
     true,
+  );
+});
+
+Deno.test("buildDockerRunArgs uses the real host socket path, not a hardcoded one — e.g. a rootless Podman user socket", () => {
+  const args = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: true,
+    hostSocketPath: "/run/user/1000/podman/podman.sock",
+  });
+  assertEquals(
+    args.includes("/run/user/1000/podman/podman.sock:/var/run/docker.sock"),
+    true,
+  );
+  assertEquals(
+    args.includes("/var/run/docker.sock:/var/run/docker.sock"),
+    false,
+  );
+});
+
+Deno.test("buildDockerRunArgs throws when useDockerSocket is true but hostSocketPath is missing", () => {
+  assertThrows(
+    () => buildDockerRunArgs({ ...BASE_SPEC, useDockerSocket: true }),
+    Error,
+    "hostSocketPath is required",
   );
 });
 
@@ -52,6 +80,7 @@ Deno.test("buildDockerRunArgs adds --group-add for the host socket gid when one 
   const args = buildDockerRunArgs({
     ...BASE_SPEC,
     useDockerSocket: true,
+    hostSocketPath: "/var/run/docker.sock",
     dockerSocketGid: "988",
   });
   assertEquals(
@@ -65,6 +94,7 @@ Deno.test("buildDockerRunArgs omits --group-add when no socket gid is known", ()
   const withSocket = buildDockerRunArgs({
     ...BASE_SPEC,
     useDockerSocket: true,
+    hostSocketPath: "/var/run/docker.sock",
   });
   assertEquals(withSocket.includes("--group-add"), false);
 

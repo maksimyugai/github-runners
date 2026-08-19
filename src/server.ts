@@ -9,23 +9,26 @@ import { DedupTracker } from "./dedup.ts";
 import { createAppAuth } from "./github-app.ts";
 import { createLauncher } from "./launcher.ts";
 import { pollOnce } from "./backstop.ts";
+import { resolveContainerRuntime } from "./container-runtime.ts";
 
-async function runDocker(args: string[]): Promise<number> {
-  const command = new Deno.Command("docker", {
-    args,
-    stdout: "piped",
-    stderr: "piped",
-  });
-  const { code, stdout, stderr } = await command.output();
-  if (code !== 0) {
-    console.error(
-      `docker ${args[0]} failed (exit ${code}):`,
-      new TextDecoder().decode(stderr),
-    );
-  } else {
-    console.log(new TextDecoder().decode(stdout));
-  }
-  return code;
+function makeRunDocker(bin: string): (args: string[]) => Promise<number> {
+  return async (args: string[]): Promise<number> => {
+    const command = new Deno.Command(bin, {
+      args,
+      stdout: "piped",
+      stderr: "piped",
+    });
+    const { code, stdout, stderr } = await command.output();
+    if (code !== 0) {
+      console.error(
+        `${bin} ${args[0]} failed (exit ${code}):`,
+        new TextDecoder().decode(stderr),
+      );
+    } else {
+      console.log(new TextDecoder().decode(stdout));
+    }
+    return code;
+  };
 }
 
 // GitHub's workflow_job payloads are well under 1MB; anything larger is not a
@@ -47,13 +50,16 @@ function hostDockerSocketGid(): string | undefined {
   }
 }
 
-export function main(
+export async function main(
   env: Record<string, string | undefined> = Deno.env.toObject(),
-): void {
+): Promise<void> {
   const config = loadConfig(env);
   const auth = createAppAuth(config);
+  const containerRuntimeBin = await resolveContainerRuntime(env);
+  console.log(`Using container runtime: ${containerRuntimeBin}`);
   const launcher = createLauncher(config, auth, {
-    runDocker,
+    runDocker: makeRunDocker(containerRuntimeBin),
+    hostSocketPath: env.HOST_DOCKER_SOCKET_PATH ?? "/var/run/docker.sock",
     dockerSocketGid: hostDockerSocketGid(),
   });
   const dedup = new DedupTracker(10 * 60 * 1000);
@@ -116,5 +122,8 @@ export function main(
 }
 
 if (import.meta.main) {
-  main();
+  main().catch((err) => {
+    console.error("Fatal startup error:", err);
+    Deno.exit(1);
+  });
 }

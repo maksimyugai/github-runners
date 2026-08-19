@@ -4,3 +4,5 @@
 # Operator-created secrets (see deploy/RUNBOOK.md) — never commit these.
 deploy/orchestrator.env
 deploy/cloudflared.env
+# Operator-created, host-specific (not secret) — see deploy/RUNBOOK.md.
+deploy/.env

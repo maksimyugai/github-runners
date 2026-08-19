@@ -94,18 +94,51 @@ the job on GitHub-hosted runners.
    above describes) and webhook secret into `orchestrator.env`, and the tunnel
    token into `cloudflared.env` — without disturbing the non-secret fields you
    already filled in. Re-run it any time a secret rotates in pass-cli.
-5. Build the runner images:
+5. Point the stack at your real container engine — Docker and rootless Podman
+   both work, but this needs setting explicitly:
+   - Copy `deploy/.env.example` to `deploy/.env`.
+   - **Real Docker:** leave `HOST_DOCKER_SOCKET_PATH` at its default
+     (`/var/run/docker.sock`) in both `deploy/.env` and `orchestrator.env`.
+     `CONTAINER_RUNTIME` in `orchestrator.env` can stay unset — auto-detection
+     tries `podman` first, then `docker`, and will find `docker` here.
+   - **Rootless Podman (this project's primary dev target):** find the user
+     socket path (`systemctl --user status podman.socket`, or
+     `podman info --format '{{.Host.RemoteSocket.Path}}'` — typically
+     `/run/user/<uid>/podman/podman.sock`) and set `HOST_DOCKER_SOCKET_PATH` to
+     it in **both** `deploy/.env` (so Compose mounts the right socket into the
+     orchestrator container) **and** `orchestrator.env` (so the orchestrator's
+     own Deno process mounts the right socket into spawned `docker`-tier runner
+     containers — these are two separate substitution mechanisms, see the
+     comments in each file, and both need the same value). Auto-detection
+     already prefers `podman`, so `CONTAINER_RUNTIME` can stay unset unless you
+     want to force one explicitly.
+   - Either way, `command -v podman`/`command -v docker` is what's actually
+     probed (`src/container-runtime.ts`) — a `docker=podman` shell alias in your
+     interactive shell's rc file does **not** count, since `Deno.Command` execs
+     a binary directly via PATH and never goes through a shell. If `docker` is
+     only ever an alias on your host (as on this laptop), leave
+     `CONTAINER_RUNTIME` unset and let detection find the real `podman` binary
+     instead.
+6. Build the runner images:
    `docker build -t runner-base:latest docker/runner-base` and
-   `docker build -t runner-docker:latest docker/runner-docker`. `runner-base`
+   `docker build -t runner-docker:latest docker/runner-docker` — substitute
+   `podman build` if that's your real binary (same flags). `runner-base`
    resolves the latest `actions/runner` release from GitHub's API at build time
    rather than pinning a version, so rebuilding the images periodically (e.g.
    monthly) is how you stay current — ephemeral runners can't self-update, and
    GitHub eventually refuses registrations from versions too far behind.
-6. `docker compose -f deploy/docker-compose.yml up -d`.
-7. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
-   crontab. (The `VAR=value` must come _after_ the five time fields — cron
-   treats a leading `VAR=value` as a crontab-wide assignment line, not part of a
-   job.)
+7. `docker compose -f deploy/docker-compose.yml up -d` (or
+   `podman-compose -f
+   deploy/docker-compose.yml up -d` /
+   `podman compose -f
+   deploy/docker-compose.yml up -d`, depending on what's
+   installed — the compose file format is identical either way).
+8. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
+   crontab — `prune-caches.sh` does its own podman/docker detection the same way
+   (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE` setting is
+   needed unless you want to force one. (The `VAR=value` must come _after_ the
+   five time fields — cron treats a leading `VAR=value` as a crontab-wide
+   assignment line, not part of a job.)
 
 ## Rollout order (spec §7)
 
@@ -141,7 +174,18 @@ the job on GitHub-hosted runners.
   every `docker` tier launch. If you still see this, the orchestrator couldn't
   stat the socket at startup (it starts anyway rather than crashing) — check
   that `/var/run/docker.sock` existed and was mounted into the orchestrator
-  container before it started, then restart it.
+  container before it started, then restart it. **Under rootless Podman
+  specifically**, this may not be fixable by `--group-add` at all: a rootless
+  socket is typically owned directly by the invoking user (not a shared group
+  like Docker's `docker` group), and rootless Podman's own user-namespace
+  UID/GID remapping means a gid passed into the container doesn't necessarily
+  correspond to the same gid on the host — this was reproduced in local testing
+  (root inside the container could reach the socket; non-root `runner` with a
+  matching `--group-add` still couldn't). If you hit this under rootless Podman,
+  there's no currently-implemented fix beyond accepting reduced isolation for
+  the `docker` tier specifically or investigating your specific subuid/subgid
+  mapping — this is a known, documented gap, not something to assume is
+  misconfiguration on your part.
 - **`cloudflared` container exits or the tunnel shows down in the dashboard**:
   `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
   dashboard (which invalidates the old token) — check

@@ -12,9 +12,25 @@ set -euo pipefail
 # installed and fails confusingly much later, far from prune time.
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-14}"
 
+# Picks the real binary, not a shell alias — cron runs this non-interactively,
+# so a `docker=podman` alias set up in an interactive shell's rc file is
+# invisible here and would otherwise fail with "command not found". Podman is
+# checked first (matches src/container-runtime.ts's default preference); set
+# CONTAINER_ENGINE explicitly to skip detection.
+if [[ -z "${CONTAINER_ENGINE:-}" ]]; then
+  if command -v podman >/dev/null 2>&1; then
+    CONTAINER_ENGINE="podman"
+  elif command -v docker >/dev/null 2>&1; then
+    CONTAINER_ENGINE="docker"
+  else
+    echo "No container engine found on PATH (looked for podman, docker)." >&2
+    exit 1
+  fi
+fi
+
 for volume in deno-cache npm-cache playwright-cache toolcache-cache; do
-  echo "Pruning ${volume} (older than ${MAX_AGE_DAYS} days)..."
-  docker run --rm \
+  echo "Pruning ${volume} (older than ${MAX_AGE_DAYS} days) via ${CONTAINER_ENGINE}..."
+  "$CONTAINER_ENGINE" run --rm \
     -v "${volume}:/data" \
     ubuntu:24.04 \
     find /data -mindepth 1 -maxdepth 2 -type d -mtime "+${MAX_AGE_DAYS}" -exec rm -rf {} +
