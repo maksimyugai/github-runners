@@ -28,12 +28,34 @@ async function runDocker(args: string[]): Promise<number> {
   return code;
 }
 
+// GitHub's workflow_job payloads are well under 1MB; anything larger is not a
+// webhook we care about, and reading it would be free work for an attacker.
+const MAX_BODY_BYTES = 1_000_000;
+
+/**
+ * GID owning the host's Docker socket, so the `docker` tier can `--group-add`
+ * it and let the container's non-root `runner` user reach the mounted socket.
+ * Best-effort: a missing socket or a platform without gids must not stop the
+ * orchestrator from starting.
+ */
+function hostDockerSocketGid(): string | undefined {
+  try {
+    const gid = Deno.statSync("/var/run/docker.sock").gid;
+    return gid === null ? undefined : String(gid);
+  } catch {
+    return undefined;
+  }
+}
+
 export function main(
   env: Record<string, string | undefined> = Deno.env.toObject(),
 ): void {
   const config = loadConfig(env);
   const auth = createAppAuth(config);
-  const launcher = createLauncher(config, auth, { runDocker });
+  const launcher = createLauncher(config, auth, {
+    runDocker,
+    dockerSocketGid: hostDockerSocketGid(),
+  });
   const dedup = new DedupTracker(10 * 60 * 1000);
 
   Deno.serve({ port: Number(env.PORT ?? "8787") }, async (request) => {
@@ -42,7 +64,14 @@ export function main(
     ) {
       return new Response("not found", { status: 404 });
     }
+    const declaredLength = Number(request.headers.get("content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
+      return new Response("payload too large", { status: 413 });
+    }
     const payload = await request.text();
+    if (payload.length > MAX_BODY_BYTES) {
+      return new Response("payload too large", { status: 413 });
+    }
     const valid = await verifySignature(
       payload,
       request.headers.get("x-hub-signature-256"),
@@ -63,7 +92,13 @@ export function main(
     }
 
     launcher.launch(event, tier).catch((err) =>
-      console.error("launch failed:", err)
+      console.error("launch failed:", {
+        jobId: event.workflow_job.id,
+        owner: event.repository.owner.login,
+        repo: event.repository.name,
+        tier: tier.name,
+        err,
+      })
     );
     return new Response("accepted", { status: 202 });
   });

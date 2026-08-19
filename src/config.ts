@@ -21,7 +21,12 @@ export interface Config {
   tiers: TierConfig[];
   maxConcurrentTotal: number;
   runnerGroupId: number;
-  cacheVolumes: { deno: string; npm: string; playwright: string };
+  cacheVolumes: {
+    deno: string;
+    npm: string;
+    playwright: string;
+    toolcache: string;
+  };
 }
 
 function required(
@@ -79,6 +84,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       deno: "deno-cache",
       npm: "npm-cache",
       playwright: "playwright-cache",
+      toolcache: "toolcache-cache",
     },
   };
 }

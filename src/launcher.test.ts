@@ -16,6 +16,7 @@ const CONFIG: Config = {
     deno: "deno-cache",
     npm: "npm-cache",
     playwright: "playwright-cache",
+    toolcache: "toolcache-cache",
   },
 };
 
@@ -55,6 +56,44 @@ Deno.test("launch calls generateJitConfig then runDocker with the resulting args
   assertEquals(calls[0], "jitconfig:iumalabs/example-bot");
   assertEquals(calls[1].startsWith("docker:run,--rm"), true);
   assertEquals(calls[1].includes("JIT_CONFIG=blob"), true);
+});
+
+Deno.test("a second launch for a job already in flight is a no-op, not a queued launch", async () => {
+  let jitCalls = 0;
+  let dockerCalls = 0;
+  let releaseFirst!: () => void;
+  const firstDone = new Promise<void>((resolve) => (releaseFirst = resolve));
+  const launcher = createLauncher(CONFIG, AUTH, {
+    generateJitConfig: () => {
+      jitCalls++;
+      return Promise.resolve("blob");
+    },
+    runDocker: async () => {
+      dockerCalls++;
+      await firstDone;
+      return 0;
+    },
+  });
+  // Same job id, launched twice without awaiting the first — as would happen
+  // if the backstop poller saw a job whose webhook dedup entry had expired
+  // while it sat queued waiting for a concurrency slot.
+  const first = launcher.launch(event(7), GENERAL_TIER);
+  const second = launcher.launch(event(7), GENERAL_TIER);
+  // The duplicate must resolve immediately without holding a slot, while the
+  // first is still mid-flight.
+  await second;
+  await new Promise((r) => setTimeout(r, 10)); // let the first reach runDocker
+  assertEquals(jitCalls, 1);
+  assertEquals(dockerCalls, 1);
+  releaseFirst();
+  await first;
+  assertEquals(jitCalls, 1);
+  assertEquals(dockerCalls, 1);
+
+  // Once the first finished, the id is released and a relaunch is allowed.
+  await launcher.launch(event(7), GENERAL_TIER);
+  assertEquals(jitCalls, 2);
+  assertEquals(dockerCalls, 2);
 });
 
 Deno.test("per-tier concurrency cap queues a second launch until the first finishes", async () => {

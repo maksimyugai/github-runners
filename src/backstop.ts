@@ -64,7 +64,19 @@ export async function pollOnce(
         };
         const tier = matchTier(event, config.tiers);
         if (!tier) continue;
-        await launcher.launch(event, tier);
+        // Fire-and-forget: launch() only resolves once the container exits
+        // (i.e. the whole CI job finished), so awaiting here would serialize
+        // every missed job and let the next poll tick overlap this one. The
+        // launcher's own semaphores already gate concurrency.
+        launcher.launch(event, tier).catch((err) =>
+          console.error("backstop launch failed:", {
+            jobId: job.id,
+            owner,
+            repo,
+            tierName: tier.name,
+            err,
+          })
+        );
         launchedCount++;
       }
     }

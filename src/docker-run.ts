@@ -3,7 +3,18 @@ export interface RunSpec {
   containerName: string;
   jitConfig: string;
   useDockerSocket: boolean;
-  cacheVolumes: { deno: string; npm: string; playwright: string };
+  /**
+   * GID owning the host's Docker/Podman socket. Added via `--group-add` so the
+   * non-root `runner` user inside the container can actually reach the mounted
+   * socket — the image's own `docker` group GID won't match the host's.
+   */
+  dockerSocketGid?: string;
+  cacheVolumes: {
+    deno: string;
+    npm: string;
+    playwright: string;
+    toolcache: string;
+  };
 }
 
 export function buildDockerRunArgs(spec: RunSpec): string[] {
@@ -20,9 +31,14 @@ export function buildDockerRunArgs(spec: RunSpec): string[] {
     `${spec.cacheVolumes.npm}:/home/runner/.npm`,
     "-v",
     `${spec.cacheVolumes.playwright}:/home/runner/.cache/ms-playwright`,
+    "-v",
+    `${spec.cacheVolumes.toolcache}:/opt/hostedtoolcache`,
   ];
   if (spec.useDockerSocket) {
     args.push("-v", "/var/run/docker.sock:/var/run/docker.sock");
+    if (spec.dockerSocketGid) {
+      args.push("--group-add", spec.dockerSocketGid);
+    }
   }
   args.push(spec.image);
   return args;

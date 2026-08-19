@@ -42,11 +42,18 @@ export function createLauncher(
   deps: {
     generateJitConfig?: GenerateJitConfigFn;
     runDocker: (args: string[]) => Promise<number>;
+    dockerSocketGid?: string;
   },
 ): Launcher {
   const generateJitConfig = deps.generateJitConfig ?? defaultGenerateJitConfig;
   const globalSemaphore = new Semaphore(config.maxConcurrentTotal);
   const tierSemaphores = new Map<string, Semaphore>();
+  // Job ids with a launch in flight (queued for a slot, or running). Guards
+  // against a second launch for the same job — e.g. from the backstop poller
+  // after the webhook DedupTracker's TTL expired while the job sat queued
+  // waiting for a concurrency slot. Leaking a slot that way is permanent,
+  // since a runner just picks up whatever job the queue hands it.
+  const inFlight = new Set<number>();
 
   function tierSemaphore(tier: TierConfig): Semaphore {
     let sem = tierSemaphores.get(tier.name);
@@ -59,6 +66,9 @@ export function createLauncher(
 
   return {
     async launch(event: WorkflowJobEvent, tier: TierConfig): Promise<void> {
+      const jobId = event.workflow_job.id;
+      if (inFlight.has(jobId)) return;
+      inFlight.add(jobId);
       const perTier = tierSemaphore(tier);
       await perTier.acquire();
       await globalSemaphore.acquire();
@@ -81,12 +91,16 @@ export function createLauncher(
           containerName: runnerName,
           jitConfig,
           useDockerSocket: tier.useDockerSocket,
+          dockerSocketGid: tier.useDockerSocket
+            ? deps.dockerSocketGid
+            : undefined,
           cacheVolumes: config.cacheVolumes,
         });
         await deps.runDocker(args);
       } finally {
         globalSemaphore.release();
         perTier.release();
+        inFlight.delete(jobId);
       }
     },
   };

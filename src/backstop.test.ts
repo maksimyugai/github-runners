@@ -21,7 +21,7 @@ const CONFIG: Config = {
   tiers: [GENERAL],
   maxConcurrentTotal: 2,
   runnerGroupId: 1,
-  cacheVolumes: { deno: "d", npm: "n", playwright: "p" },
+  cacheVolumes: { deno: "d", npm: "n", playwright: "p", toolcache: "t" },
 };
 
 const AUTH: InstallationTokenProvider = {

@@ -1,5 +1,7 @@
 export async function generateJitConfig(
-  deps: { fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response> },
+  deps: {
+    fetchImpl?: (url: string | URL, init?: RequestInit) => Promise<Response>;
+  },
   token: string,
   owner: string,
   repo: string,

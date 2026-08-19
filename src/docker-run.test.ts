@@ -10,6 +10,7 @@ const BASE_SPEC: RunSpec = {
     deno: "deno-cache",
     npm: "npm-cache",
     playwright: "playwright-cache",
+    toolcache: "toolcache-cache",
   },
 };
 
@@ -24,6 +25,10 @@ Deno.test("buildDockerRunArgs includes --rm, name, cache mounts, and the JIT con
   assertEquals(args.includes("npm-cache:/home/runner/.npm"), true);
   assertEquals(
     args.includes("playwright-cache:/home/runner/.cache/ms-playwright"),
+    true,
+  );
+  assertEquals(
+    args.includes("toolcache-cache:/opt/hostedtoolcache"),
     true,
   );
   assertEquals(args.includes("-e"), true);
@@ -41,4 +46,32 @@ Deno.test("buildDockerRunArgs mounts the host docker socket when useDockerSocket
     args.includes("/var/run/docker.sock:/var/run/docker.sock"),
     true,
   );
+});
+
+Deno.test("buildDockerRunArgs adds --group-add for the host socket gid when one is given", () => {
+  const args = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: true,
+    dockerSocketGid: "988",
+  });
+  assertEquals(
+    args.includes("/var/run/docker.sock:/var/run/docker.sock"),
+    true,
+  );
+  assertEquals(args[args.indexOf("--group-add") + 1], "988");
+});
+
+Deno.test("buildDockerRunArgs omits --group-add when no socket gid is known", () => {
+  const withSocket = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: true,
+  });
+  assertEquals(withSocket.includes("--group-add"), false);
+
+  const withoutSocket = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: false,
+    dockerSocketGid: "988",
+  });
+  assertEquals(withoutSocket.includes("--group-add"), false);
 });
