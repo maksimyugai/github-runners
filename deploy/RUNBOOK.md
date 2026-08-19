@@ -46,6 +46,12 @@ the job on GitHub-hosted runners.
      instead of pasting by hand, see the note at the end of step 4 —
      `deploy/fetch-secrets.sh` does this flattening for you.)
    - Note the App ID; save as `GITHUB_APP_ID`.
+   - **"Where can this GitHub App be installed?": Any account** — not "Only on
+     this account". This App is created under one owner (e.g. your personal
+     account) but needs installing on a _second_, separate owner (the `iumalabs`
+     org) too — "Only on this account" hides every other account from the
+     Install App picker, which is confusing to hit after the fact (the org just
+     silently doesn't show up as an install target).
 2. Install the App:
    - On the `iumalabs` org, selecting: example-web, example-bot, example-site. Note the
      installation ID from the URL after installing (or
