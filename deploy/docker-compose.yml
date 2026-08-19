@@ -1,5 +1,12 @@
+# Named explicitly (both the project and each container) so `podman ps`/
+# `docker ps` reads clearly instead of the directory-derived default
+# (`deploy_orchestrator_1`, `deploy_cloudflared_1` — indistinguishable from
+# any other project's compose stack at a glance).
+name: github-runners
+
 services:
   orchestrator:
+    container_name: github-runners-orchestrator
     build:
       context: ..
       dockerfile: deploy/orchestrator.Dockerfile
@@ -19,6 +26,7 @@ services:
     restart: unless-stopped
 
   cloudflared:
+    container_name: github-runners-cloudflared
     image: docker.io/cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run
     # Its own env file, scoped to just TUNNEL_TOKEN — this container has no
