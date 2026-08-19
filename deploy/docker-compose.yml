@@ -4,8 +4,9 @@ services:
       context: ..
       dockerfile: deploy/orchestrator.Dockerfile
     env_file: orchestrator.env
-    ports:
-      - "8787:8787"
+    # No `ports:` on purpose — cloudflared reaches the orchestrator over the
+    # compose-internal network (http://orchestrator:8787), so the host needs no
+    # inbound exposure at all.
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     restart: unless-stopped
@@ -18,7 +19,15 @@ services:
       - ./cloudflared-credentials.json:/etc/cloudflared/credentials.json:ro
     restart: unless-stopped
 
+# Explicit `name:` on each — without it Compose prefixes the project name
+# (deploy_deno-cache), diverging from the unprefixed names src/docker-run.ts
+# and scripts/prune-caches.sh use.
 volumes:
   deno-cache:
+    name: deno-cache
   npm-cache:
+    name: npm-cache
   playwright-cache:
+    name: playwright-cache
+  toolcache-cache:
+    name: toolcache-cache
