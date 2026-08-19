@@ -1,5 +1,21 @@
 # Operator runbook
 
+## ⚠️ Security: never run fork-PR code on these runners
+
+These runners are **not** a hardened sandbox. The `runner` user has passwordless
+`sudo` inside the container, and the `docker` tier additionally mounts the
+host's Docker socket — which is root-equivalent access to the **host**, not just
+to the container.
+
+Therefore: only add a `self-hosted` label to workflow jobs that never execute
+code from a fork pull request. In practice that means the job's triggers must
+exclude `pull_request` from forks, and any `pull_request_target` usage must be
+carefully gated (no checkout of the PR head ref, no running the PR's scripts,
+lockfiles, or build config). A single fork PR against a self-hosted-labeled job
+hands an arbitrary external contributor host-level access. This is especially
+critical for the `docker` tier because of the socket mount. When in doubt, leave
+the job on GitHub-hosted runners.
+
 ## One-time setup
 
 1. Create a GitHub App ("shared-runner-orchestrator"):
@@ -23,14 +39,26 @@
 3. Create a Cloudflare Tunnel (`cloudflared tunnel create shared-runner`), point
    `runner-webhook.<your-domain>` at it, fill the tunnel ID into
    `cloudflared-config.yml` (copied from `cloudflared-config.yml.example`).
+   `cloudflared tunnel create` also writes a credentials JSON file to
+   `~/.cloudflared/<tunnel-id>.json`; copy (or symlink) it to
+   `deploy/cloudflared-credentials.json` before running `docker compose up` —
+   the compose file bind-mounts that exact path, and if the file is missing
+   Docker silently creates an empty **directory** in its place and cloudflared
+   fails with a confusing error.
 4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
    from steps 1–2.
 5. Build the runner images:
    `docker build -t runner-base:latest docker/runner-base` and
-   `docker build -t runner-docker:latest docker/runner-docker`.
+   `docker build -t runner-docker:latest docker/runner-docker`. `runner-base`
+   resolves the latest `actions/runner` release from GitHub's API at build time
+   rather than pinning a version, so rebuilding the images periodically (e.g.
+   monthly) is how you stay current — ephemeral runners can't self-update, and
+   GitHub eventually refuses registrations from versions too far behind.
 6. `docker compose -f deploy/docker-compose.yml up -d`.
-7. Add `MAX_AGE_DAYS=14 0 3 * * * /path/to/scripts/prune-caches.sh` to host
-   crontab.
+7. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
+   crontab. (The `VAR=value` must come _after_ the five time fields — cron
+   treats a leading `VAR=value` as a crontab-wide assignment line, not part of a
+   job.)
 
 ## Rollout order (spec §7)
 
@@ -56,13 +84,14 @@
   launcher failed before reaching `docker run` — check orchestrator logs for the
   `generate-jitconfig failed` or `Failed to mint installation token` error that
   precedes it.
-- **`docker` commands fail with "permission denied" for the `runner` user in
-  the `docker` tier, even though the socket is mounted**: the container's
-  internal `docker` group GID (baked into the `runner-docker` image at build
-  time) doesn't match the GID that owns the host's `/var/run/docker.sock` (or
-  Podman's socket) — root inside the container can still reach the socket, but
-  the non-root `runner` user can't. Fix by passing
-  `--group-add $(stat -c '%g' /var/run/docker.sock)` in the `docker` tier's
-  `docker run` launch args so `runner` picks up the host socket's actual gid at
-  container-start time, or by baking a matching GID into the image at build
-  time via a build-arg.
+- **`docker` commands fail with "permission denied" for the `runner` user in the
+  `docker` tier, even though the socket is mounted**: the container's internal
+  `docker` group GID (baked into the `runner-docker` image at build time)
+  doesn't match the GID that owns the host's `/var/run/docker.sock` (or Podman's
+  socket) — root inside the container can still reach the socket, but the
+  non-root `runner` user can't. The orchestrator handles this automatically: it
+  stats `/var/run/docker.sock` at startup and passes `--group-add <gid>` on
+  every `docker` tier launch. If you still see this, the orchestrator couldn't
+  stat the socket at startup (it starts anyway rather than crashing) — check
+  that `/var/run/docker.sock` existed and was mounted into the orchestrator
+  container before it started, then restart it.

@@ -3,6 +3,9 @@
     "test": "deno test -A",
     "check": "deno fmt --check && deno lint && deno check src/*.ts"
   },
+  "fmt": {
+    "exclude": ["docs/"]
+  },
   "imports": {
     "jose": "npm:jose@^5.9.6",
     "@std/assert": "jsr:@std/assert@^1.0.9"
