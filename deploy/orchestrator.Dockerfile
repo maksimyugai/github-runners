@@ -1,4 +1,9 @@
-FROM denoland/deno:2.1.4
+# Must be new enough to read deno.lock's lockfile format version — bump
+# alongside deno.lock (regenerate with `deno cache src/server.ts` locally)
+# whenever the local Deno used for development moves to a newer lockfile
+# version than this image supports; 2.1.4 predates lockfile v5 and fails the
+# build with "Unsupported lockfile version '5'".
+FROM docker.io/denoland/deno:2.9.3
 
 # The orchestrator shells out to `docker run` (src/server.ts), so the image
 # needs the Docker CLI. Installed from Docker's official apt repo, same

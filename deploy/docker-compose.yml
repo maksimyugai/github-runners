@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: docker.io/cloudflare/cloudflared:latest
     command: tunnel --no-autoupdate run
     # Its own env file, scoped to just TUNNEL_TOKEN — this container has no
     # business seeing the GitHub App private key or anything else in

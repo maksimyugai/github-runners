@@ -32,6 +32,6 @@ for volume in deno-cache npm-cache playwright-cache toolcache-cache; do
   echo "Pruning ${volume} (older than ${MAX_AGE_DAYS} days) via ${CONTAINER_ENGINE}..."
   "$CONTAINER_ENGINE" run --rm \
     -v "${volume}:/data" \
-    ubuntu:24.04 \
+    docker.io/library/ubuntu:24.04 \
     find /data -mindepth 1 -maxdepth 2 -type d -mtime "+${MAX_AGE_DAYS}" -exec rm -rf {} +
 done
