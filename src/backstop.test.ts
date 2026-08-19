@@ -28,22 +28,40 @@ const AUTH: InstallationTokenProvider = {
   getInstallationToken: () => Promise.resolve("ghs_token"),
 };
 
-Deno.test("pollOnce launches queued jobs it hasn't seen and skips ones it has", async () => {
-  const fetchImpl = () =>
-    Promise.resolve(
-      new Response(
-        JSON.stringify({
-          total_count: 1,
-          workflow_runs: [
-            {
-              id: 1,
-              repository: { name: "example-bot", owner: { login: "iumalabs" } },
-            },
-          ],
-        }),
-        { status: 200 },
-      ),
-    );
+Deno.test("pollOnce launches a queued job it hasn't seen, then skips it on a repeat poll", async () => {
+  const fetchImpl = (url: string | URL | Request) => {
+    const urlStr = url.toString();
+    if (
+      urlStr.endsWith("/repos/iumalabs/example-bot/actions/runs?status=queued")
+    ) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ total_count: 1, workflow_runs: [{ id: 500 }] }),
+          { status: 200 },
+        ),
+      );
+    }
+    if (
+      urlStr.endsWith(
+        "/repos/iumalabs/example-bot/actions/runs/500/jobs?filter=latest",
+      )
+    ) {
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            total_count: 1,
+            jobs: [{
+              id: 99,
+              status: "queued",
+              labels: ["self-hosted", "general"],
+            }],
+          }),
+          { status: 200 },
+        ),
+      );
+    }
+    throw new Error(`unexpected fetch: ${urlStr}`);
+  };
   const dedup = new DedupTracker(60_000);
   const launched: number[] = [];
   const launcher: Launcher = {
@@ -52,7 +70,17 @@ Deno.test("pollOnce launches queued jobs it hasn't seen and skips ones it has", 
       return Promise.resolve();
     },
   };
-  const count = await pollOnce(CONFIG, AUTH, dedup, launcher, { fetchImpl });
+  const repos = [{ owner: "iumalabs", repo: "example-bot" }];
+
+  const count = await pollOnce(CONFIG, AUTH, dedup, launcher, repos, {
+    fetchImpl,
+  });
   assertEquals(count, 1);
-  assertEquals(launched, [1]);
+  assertEquals(launched, [99]);
+
+  const count2 = await pollOnce(CONFIG, AUTH, dedup, launcher, repos, {
+    fetchImpl,
+  });
+  assertEquals(count2, 0);
+  assertEquals(launched, [99]);
 });
