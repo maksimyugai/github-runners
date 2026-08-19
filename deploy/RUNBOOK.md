@@ -62,20 +62,28 @@ the job on GitHub-hosted runners.
      connector type **Cloudflared** → name it (e.g. `shared-runner`).
    - The setup screen shows a connector command containing a long token string
      (`cloudflared ... --token eyJ...`) — copy just the token value and save it
-     as `TUNNEL_TOKEN`. The containerized `cloudflared` reads this from its own
-     process environment automatically (no `--token` flag or config file needed
-     on our side).
+     as `TUNNEL_TOKEN` **in `cloudflared.env`, not `orchestrator.env`** (see
+     step 4 — the two are deliberately separate files so the cloudflared
+     container never sees the GitHub App private key or webhook secret, and the
+     orchestrator never sees the tunnel token). The containerized `cloudflared`
+     reads it from its own process environment automatically (no `--token` flag
+     or config file needed on our side).
    - On the same tunnel's **Public Hostname** tab, add: hostname
      `runner-webhook.<your-domain>`, service type **HTTP**, URL
      `orchestrator:8787` (the orchestrator container's compose-internal DNS name
      — do not use `localhost` here, that would resolve inside the cloudflared
      container itself, not the orchestrator's).
 4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
-   from steps 1–3 (including `TUNNEL_TOKEN`).
+   from steps 1–2. Separately, copy `cloudflared.env.example` to
+   `cloudflared.env` and fill in `TUNNEL_TOKEN` from step 3. These stay two
+   separate files on purpose (least privilege — see step 3's note); don't merge
+   them.
 
    **If you keep secrets in pass-cli instead of pasting them by hand:** fill in
-   only the non-secret fields above (leave `GITHUB_APP_PRIVATE_KEY`,
-   `WEBHOOK_SECRET`, and `TUNNEL_TOKEN` blank), edit the three `pass://...`
+   only the non-secret fields in `orchestrator.env` (leave
+   `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, and `cloudflared.env`'s
+   `TUNNEL_TOKEN` blank — both files still need to exist, copied from their
+   `.example`s, before running the script below), edit the three `pass://...`
    paths at the top of `deploy/fetch-secrets.sh` to match your vault layout,
    then run:
    ```bash
@@ -83,8 +91,8 @@ the job on GitHub-hosted runners.
    ./deploy/fetch-secrets.sh
    ```
    This fetches the private key (flattening it the same way the manual step
-   above describes), the webhook secret, and the tunnel token, and writes all
-   three into `orchestrator.env` — without disturbing the non-secret fields you
+   above describes) and webhook secret into `orchestrator.env`, and the tunnel
+   token into `cloudflared.env` — without disturbing the non-secret fields you
    already filled in. Re-run it any time a secret rotates in pass-cli.
 5. Build the runner images:
    `docker build -t runner-base:latest docker/runner-base` and
