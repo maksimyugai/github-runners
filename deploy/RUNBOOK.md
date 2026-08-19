@@ -42,7 +42,9 @@ the job on GitHub-hosted runners.
      ```bash
      sed -z 's/\n/\\n/g' downloaded-key.pem
      ```
-     paste the single-line output as the value.
+     paste the single-line output as the value. (If you keep secrets in pass-cli
+     instead of pasting by hand, see the note at the end of step 4 —
+     `deploy/fetch-secrets.sh` does this flattening for you.)
    - Note the App ID; save as `GITHUB_APP_ID`.
 2. Install the App:
    - On the `iumalabs` org, selecting: example-web, example-bot, example-site. Note the
@@ -60,9 +62,24 @@ the job on GitHub-hosted runners.
    `deploy/cloudflared-credentials.json` before running `docker compose up` —
    the compose file bind-mounts that exact path, and if the file is missing
    Docker silently creates an empty **directory** in its place and cloudflared
-   fails with a confusing error.
+   fails with a confusing error. (Skip this copy if you're using
+   `deploy/fetch-secrets.sh`, below — it writes this file directly.)
 4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
    from steps 1–2.
+
+   **If you keep secrets in pass-cli instead of pasting them by hand:** fill in
+   only the non-secret fields above (leave `GITHUB_APP_PRIVATE_KEY` and
+   `WEBHOOK_SECRET` blank), edit the three `pass://...` paths at the top of
+   `deploy/fetch-secrets.sh` to match your vault layout, then run:
+   ```bash
+   chmod +x deploy/fetch-secrets.sh
+   ./deploy/fetch-secrets.sh
+   ```
+   This fetches the private key (flattening it the same way the manual step
+   above describes), the webhook secret, and the cloudflared tunnel credentials,
+   and writes them into `orchestrator.env` and `cloudflared-credentials.json`
+   respectively — without disturbing the non-secret fields you already filled
+   in. Re-run it any time a secret rotates in pass-cli.
 5. Build the runner images:
    `docker build -t runner-base:latest docker/runner-base` and
    `docker build -t runner-docker:latest docker/runner-docker`. `runner-base`
