@@ -1,8 +1,23 @@
 import { importPKCS8, SignJWT } from "jose";
+import { createPrivateKey } from "node:crypto";
 import type { Config } from "./config.ts";
 
 export interface InstallationTokenProvider {
   getInstallationToken(owner: string): Promise<string>;
+}
+
+/**
+ * GitHub's "Generate a private key" button for a GitHub App downloads a
+ * PKCS#1 PEM ("-----BEGIN RSA PRIVATE KEY-----"), but jose's importPKCS8
+ * only accepts PKCS#8 ("-----BEGIN PRIVATE KEY-----") — it deliberately
+ * doesn't support legacy PKCS#1. node:crypto parses either format and can
+ * re-export as PKCS#8, so normalize here rather than requiring the operator
+ * to convert the key by hand before storing it.
+ */
+export function toPkcs8Pem(pem: string): string {
+  if (pem.includes("BEGIN PRIVATE KEY")) return pem;
+  const keyObject = createPrivateKey({ key: pem, format: "pem" });
+  return keyObject.export({ format: "pem", type: "pkcs8" }).toString();
 }
 
 async function defaultSignJwt(
@@ -10,7 +25,7 @@ async function defaultSignJwt(
   pem: string,
   nowMs: number,
 ): Promise<string> {
-  const key = await importPKCS8(pem, "RS256");
+  const key = await importPKCS8(toPkcs8Pem(pem), "RS256");
   const nowSec = Math.floor(nowMs / 1000);
   return await new SignJWT({})
     .setProtectedHeader({ alg: "RS256" })
