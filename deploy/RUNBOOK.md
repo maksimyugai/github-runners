@@ -16,6 +16,34 @@ hands an arbitrary external contributor host-level access. This is especially
 critical for the `docker` tier because of the socket mount. When in doubt, leave
 the job on GitHub-hosted runners.
 
+## Cache pool isolation (public vs private repos)
+
+Every job's cache mounts (`~/.cache/deno`, `~/.npm`, `~/.cache/ms-playwright`,
+`/opt/hostedtoolcache`) are backed by one of **two separate named-volume
+pools**, chosen per job:
+
+- `deno-cache`, `npm-cache`, `playwright-cache`, `toolcache-cache` — private
+  repos only.
+- `deno-cache-public`, `npm-cache-public`, `playwright-cache-public`,
+  `toolcache-cache-public` — everything else (public repos, and any repo whose
+  visibility couldn't be determined).
+
+This exists because a repo that becomes public can receive fork-PR-triggered
+jobs even behind org-level manual approval, and a shared cache is a natural
+cross-repo poisoning vector — a malicious cache entry planted by a public-repo
+job would otherwise be picked up by a private-repo build sharing the same
+volume. The orchestrator selects the pool via `src/webhook.ts`'s
+`isPrivateRepo()`, which trusts only an explicit `repository.private === true`
+from GitHub (webhook payload, or the backstop poller's own
+`GET /repos/{owner}/{repo}` lookup) — anything else, including a failed lookup,
+defaults to the public/isolated pool. Both pools are pruned the same way by
+`scripts/prune-caches.sh`.
+
+No action is needed to opt a repo in or out — visibility is read live from
+GitHub on every job. If a repo flips from private to public, its next job simply
+starts cold in the public pool rather than reusing (and potentially poisoning)
+the private one.
+
 ## One-time setup
 
 1. Create a GitHub App ("shared-runner-orchestrator"):

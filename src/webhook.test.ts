@@ -1,5 +1,6 @@
 import { assertEquals } from "@std/assert";
 import {
+  isPrivateRepo,
   matchTier,
   parseWorkflowJobEvent,
   verifySignature,
@@ -91,4 +92,27 @@ Deno.test("matchTier finds the tier whose labels are all present", () => {
 
 Deno.test("matchTier returns null when no configured tier matches", () => {
   assertEquals(matchTier(eventWithLabels(["ubuntu-latest"]), TIERS), null);
+});
+
+Deno.test("isPrivateRepo returns true only for an explicit private: true", () => {
+  const base = eventWithLabels([]);
+  assertEquals(
+    isPrivateRepo({
+      ...base,
+      repository: { ...base.repository, private: true },
+    }),
+    true,
+  );
+});
+
+Deno.test("isPrivateRepo defaults to false (safer: public-pool caches) when private is false, missing, or any other value", () => {
+  const base = eventWithLabels([]);
+  assertEquals(
+    isPrivateRepo({
+      ...base,
+      repository: { ...base.repository, private: false },
+    }),
+    false,
+  );
+  assertEquals(isPrivateRepo(base), false); // repository.private is absent
 });

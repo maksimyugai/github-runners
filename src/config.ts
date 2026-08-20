@@ -27,6 +27,17 @@ export interface Config {
     playwright: string;
     toolcache: string;
   };
+  // A second, isolated cache pool for jobs from public repos (fork PRs can
+  // execute code on these runners), so a poisoned cache entry can't cross
+  // over and affect private-repo builds sharing the same host. See
+  // docs/superpowers/specs/2026-08-19-shared-runner-service-design.md's
+  // cache isolation note and webhook.ts's isPrivateRepo().
+  publicCacheVolumes: {
+    deno: string;
+    npm: string;
+    playwright: string;
+    toolcache: string;
+  };
 }
 
 function required(
@@ -89,6 +100,12 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
       npm: "npm-cache",
       playwright: "playwright-cache",
       toolcache: "toolcache-cache",
+    },
+    publicCacheVolumes: {
+      deno: "deno-cache-public",
+      npm: "npm-cache-public",
+      playwright: "playwright-cache-public",
+      toolcache: "toolcache-cache-public",
     },
   };
 }

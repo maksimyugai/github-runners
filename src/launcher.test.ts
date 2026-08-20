@@ -18,6 +18,12 @@ const CONFIG: Config = {
     playwright: "playwright-cache",
     toolcache: "toolcache-cache",
   },
+  publicCacheVolumes: {
+    deno: "deno-cache-public",
+    npm: "npm-cache-public",
+    playwright: "playwright-cache-public",
+    toolcache: "toolcache-cache-public",
+  },
 };
 
 const AUTH: InstallationTokenProvider = {
@@ -120,6 +126,54 @@ Deno.test("a second launch for a job already in flight is a no-op, not a queued 
   await launcher.launch(event(7), GENERAL_TIER);
   assertEquals(jitCalls, 2);
   assertEquals(dockerCalls, 2);
+});
+
+Deno.test("launch uses the private cache pool for a private repo", async () => {
+  let capturedArgs: string[] = [];
+  const launcher = createLauncher(CONFIG, AUTH, {
+    generateJitConfig: () => Promise.resolve("blob"),
+    runDocker: (args) => {
+      capturedArgs = args;
+      return Promise.resolve(0);
+    },
+  });
+  const privateEvent: WorkflowJobEvent = {
+    ...event(20),
+    repository: {
+      name: "example-game",
+      owner: { login: "iumalabs" },
+      private: true,
+    },
+  };
+  await launcher.launch(privateEvent, GENERAL_TIER);
+  assertEquals(
+    capturedArgs.includes("deno-cache:/home/runner/.cache/deno"),
+    true,
+  );
+  assertEquals(
+    capturedArgs.includes("deno-cache-public:/home/runner/.cache/deno"),
+    false,
+  );
+});
+
+Deno.test("launch uses the public cache pool for a public (or unknown-visibility) repo", async () => {
+  let capturedArgs: string[] = [];
+  const launcher = createLauncher(CONFIG, AUTH, {
+    generateJitConfig: () => Promise.resolve("blob"),
+    runDocker: (args) => {
+      capturedArgs = args;
+      return Promise.resolve(0);
+    },
+  });
+  await launcher.launch(event(21), GENERAL_TIER); // no `private` field at all
+  assertEquals(
+    capturedArgs.includes("deno-cache-public:/home/runner/.cache/deno"),
+    true,
+  );
+  assertEquals(
+    capturedArgs.includes("deno-cache:/home/runner/.cache/deno"),
+    false,
+  );
 });
 
 Deno.test("per-tier concurrency cap queues a second launch until the first finishes", async () => {

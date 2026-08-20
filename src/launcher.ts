@@ -1,5 +1,5 @@
 import type { Config, TierConfig } from "./config.ts";
-import type { WorkflowJobEvent } from "./webhook.ts";
+import { isPrivateRepo, type WorkflowJobEvent } from "./webhook.ts";
 import type { InstallationTokenProvider } from "./github-app.ts";
 import { buildDockerRunArgs } from "./docker-run.ts";
 import { generateJitConfig as defaultGenerateJitConfig } from "./jit-config.ts";
@@ -98,7 +98,9 @@ export function createLauncher(
           dockerSocketGid: tier.useDockerSocket
             ? deps.dockerSocketGid
             : undefined,
-          cacheVolumes: config.cacheVolumes,
+          cacheVolumes: isPrivateRepo(event)
+            ? config.cacheVolumes
+            : config.publicCacheVolumes,
         });
         await deps.runDocker(args);
       } finally {

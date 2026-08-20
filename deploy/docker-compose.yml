@@ -43,6 +43,12 @@ services:
 # Explicit `name:` on each — without it Compose prefixes the project name
 # (deploy_deno-cache), diverging from the unprefixed names src/docker-run.ts
 # and scripts/prune-caches.sh use.
+#
+# The "-public" volumes are a second, isolated cache pool for jobs from
+# public repos (fork PRs can execute code on these runners, so a poisoned
+# public-repo cache entry must never be reachable from a private-repo
+# build) — see src/config.ts's publicCacheVolumes and src/launcher.ts's
+# isPrivateRepo-based selection.
 volumes:
   deno-cache:
     name: deno-cache
@@ -52,3 +58,11 @@ volumes:
     name: playwright-cache
   toolcache-cache:
     name: toolcache-cache
+  deno-cache-public:
+    name: deno-cache-public
+  npm-cache-public:
+    name: npm-cache-public
+  playwright-cache-public:
+    name: playwright-cache-public
+  toolcache-cache-public:
+    name: toolcache-cache-public

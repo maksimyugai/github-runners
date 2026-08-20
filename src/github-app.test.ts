@@ -47,6 +47,12 @@ const CONFIG: Config = {
   maxConcurrentTotal: 1,
   runnerGroupId: 1,
   cacheVolumes: { deno: "d", npm: "n", playwright: "p", toolcache: "t" },
+  publicCacheVolumes: {
+    deno: "dp",
+    npm: "np",
+    playwright: "pp",
+    toolcache: "tp",
+  },
 };
 
 Deno.test("getInstallationToken calls the installation-access-tokens endpoint and returns the token", async () => {

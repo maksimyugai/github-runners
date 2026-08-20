@@ -37,6 +37,22 @@ export async function pollOnce(
       Accept: "application/vnd.github+json",
     };
 
+    // Queued-jobs listing has no `repository.private` field of its own (see
+    // module comment), so fetch it once per repo per poll tick — cheap
+    // relative to the runs/jobs calls below, and needed to route this
+    // repo's jobs to the right cache pool (see webhook.ts's isPrivateRepo).
+    // A failed lookup leaves `private` unset, which isPrivateRepo() treats
+    // as the safer default (public/isolated pool).
+    let repoIsPrivate: boolean | undefined;
+    const repoResponse = await fetchImpl(
+      `https://api.github.com/repos/${owner}/${repo}`,
+      { headers: authHeaders },
+    );
+    if (repoResponse.ok) {
+      const repoBody = await repoResponse.json();
+      repoIsPrivate = repoBody.private === true;
+    }
+
     const runsResponse = await fetchImpl(
       `https://api.github.com/repos/${owner}/${repo}/actions/runs?status=queued`,
       { headers: authHeaders },
@@ -60,7 +76,11 @@ export async function pollOnce(
         const event: WorkflowJobEvent = {
           action: "queued",
           workflow_job: { id: job.id, labels: job.labels, run_id: run.id },
-          repository: { name: repo, owner: { login: owner } },
+          repository: {
+            name: repo,
+            owner: { login: owner },
+            private: repoIsPrivate,
+          },
         };
         const tier = matchTier(event, config.tiers);
         if (!tier) continue;
