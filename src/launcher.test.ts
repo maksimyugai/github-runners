@@ -128,6 +128,77 @@ Deno.test("a second launch for a job already in flight is a no-op, not a queued 
   assertEquals(dockerCalls, 2);
 });
 
+Deno.test("launch passes a hostWorkDir bind mount and matching jitconfig work_folder for docker-tier launches, but not for other tiers", async () => {
+  const dockerTier: TierConfig = {
+    name: "docker",
+    image: "runner-docker:latest",
+    labels: ["self-hosted", "docker"],
+    maxConcurrent: 1,
+    useDockerSocket: true,
+  };
+  let capturedWorkFolder: string | undefined;
+  let capturedArgs: string[] = [];
+  const launcher = createLauncher(CONFIG, AUTH, {
+    generateJitConfig: (
+      _deps,
+      _token,
+      _owner,
+      _repo,
+      _labels,
+      _name,
+      _gid,
+      workFolder,
+    ) => {
+      capturedWorkFolder = workFolder;
+      return Promise.resolve("blob");
+    },
+    runDocker: (args) => {
+      capturedArgs = args;
+      return Promise.resolve(0);
+    },
+    hostSocketPath: "/run/user/1000/podman/podman.sock",
+  });
+  await launcher.launch(event(10), dockerTier);
+  const expectedWorkDir = "/tmp/github-runners-work/shared-runner-example-bot-10";
+  assertEquals(capturedWorkFolder, expectedWorkDir);
+  assertEquals(
+    capturedArgs.includes(`${expectedWorkDir}:${expectedWorkDir}`),
+    true,
+  );
+  assertEquals(
+    capturedArgs.includes(`HOST_WORK_DIR=${expectedWorkDir}`),
+    true,
+  );
+
+  let capturedGeneralWorkFolder: string | undefined;
+  let capturedGeneralArgs: string[] = [];
+  const generalLauncher = createLauncher(CONFIG, AUTH, {
+    generateJitConfig: (
+      _deps,
+      _token,
+      _owner,
+      _repo,
+      _labels,
+      _name,
+      _gid,
+      workFolder,
+    ) => {
+      capturedGeneralWorkFolder = workFolder;
+      return Promise.resolve("blob");
+    },
+    runDocker: (args) => {
+      capturedGeneralArgs = args;
+      return Promise.resolve(0);
+    },
+  });
+  await generalLauncher.launch(event(11), GENERAL_TIER);
+  assertEquals(capturedGeneralWorkFolder, "_work");
+  assertEquals(
+    capturedGeneralArgs.some((a) => a.includes("github-runners-work")),
+    false,
+  );
+});
+
 Deno.test("launch uses the private cache pool for a private repo", async () => {
   let capturedArgs: string[] = [];
   const launcher = createLauncher(CONFIG, AUTH, {

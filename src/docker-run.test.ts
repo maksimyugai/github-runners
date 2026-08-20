@@ -105,3 +105,39 @@ Deno.test("buildDockerRunArgs omits --group-add when no socket gid is known", ()
   });
   assertEquals(withoutSocket.includes("--group-add"), false);
 });
+
+Deno.test("buildDockerRunArgs bind-mounts hostWorkDir at the identical path and sets HOST_WORK_DIR, only when useDockerSocket is true", () => {
+  const withWorkDir = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: true,
+    hostSocketPath: "/var/run/docker.sock",
+    hostWorkDir: "/tmp/github-runners-work/shared-runner-example-web-7",
+  });
+  assertEquals(
+    withWorkDir.includes(
+      "/tmp/github-runners-work/shared-runner-example-web-7:/tmp/github-runners-work/shared-runner-example-web-7",
+    ),
+    true,
+  );
+  assertEquals(
+    withWorkDir.includes(
+      "HOST_WORK_DIR=/tmp/github-runners-work/shared-runner-example-web-7",
+    ),
+    true,
+  );
+
+  // hostWorkDir is meaningless without the docker socket mount (nothing
+  // inside the container would ever run `docker run` to need it) — must be
+  // ignored rather than silently bind-mounted anyway.
+  const withoutSocket = buildDockerRunArgs({
+    ...BASE_SPEC,
+    useDockerSocket: false,
+    hostWorkDir: "/tmp/github-runners-work/shared-runner-example-web-7",
+  });
+  assertEquals(
+    withoutSocket.some((a) =>
+      a.includes("/tmp/github-runners-work/shared-runner-example-web-7")
+    ),
+    false,
+  );
+});

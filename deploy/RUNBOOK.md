@@ -265,6 +265,25 @@ the private one.
   the `docker` tier specifically or investigating your specific subuid/subgid
   mapping — this is a known, documented gap, not something to assume is
   misconfiguration on your part.
+- **A `docker`-tier job's own `docker run -v $PWD:/x ...` step fails with
+  something like `mkdir /home/runner: permission denied`**: classic
+  Docker-outside-of-Docker path mismatch. That `docker run` executes inside the
+  ephemeral runner container, but because it's talking to the _host_ daemon over
+  the mounted socket, any bind-mount source path it passes (like `$PWD`) is
+  resolved against the **host** filesystem — and a path like
+  `/home/runner/actions-runner/_work/...` only exists inside the runner
+  container, not on the host, so the host daemon fails trying to create a
+  mountpoint there. Fixed as of `src/docker-run.ts`'s `hostWorkDir` /
+  `src/jit-config.ts`'s `workFolder`: the `docker` tier's work folder is placed
+  at an identical absolute path on both sides
+  (`/tmp/github-runners-work/<runner-name>`, bind-mounted into the container at
+  that same path and set as the runner's own `_work` folder via
+  `generate-jitconfig`), so any `$PWD`-relative bind mount a job makes resolves
+  to a real host path. `entrypoint.sh` chowns it (same ownership issue as the
+  cache volumes) and removes it after the job exits, since — unlike the cache
+  volumes — it's unique per job and would otherwise accumulate under `/tmp`
+  forever. Reproduced live via example-web's `gitleaks` job
+  (`docker run -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks ...`).
 - **`cloudflared` container exits or the tunnel shows down in the dashboard**:
   `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
   dashboard (which invalidates the old token) — check

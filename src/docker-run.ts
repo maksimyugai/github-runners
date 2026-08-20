@@ -18,6 +18,21 @@ export interface RunSpec {
    * socket — the image's own `docker` group GID won't match the host's.
    */
   dockerSocketGid?: string;
+  /**
+   * Host filesystem path to bind-mount as this job's actions-runner work
+   * folder, at the *same* path inside the container (source == target). Only
+   * meaningful when useDockerSocket is true: a job that runs `docker run -v
+   * $PWD:/x` from inside this container is really talking to the *host*
+   * daemon over the mounted socket (Docker-outside-of-Docker), so $PWD only
+   * resolves correctly if it's a real path on the host, not merely a path
+   * inside this container's own (otherwise host-invisible) filesystem —
+   * reproduced live as "mkdir /home/runner: permission denied" from the host
+   * daemon trying to create a mountpoint for a container-only path. Paired
+   * with generateJitConfig's workFolder so the runner's actual `_work`
+   * checkout lives under this same path. Not needed for tiers that never
+   * shell out to `docker`/`podman` themselves.
+   */
+  hostWorkDir?: string;
   cacheVolumes: {
     deno: string;
     npm: string;
@@ -52,6 +67,14 @@ export function buildDockerRunArgs(spec: RunSpec): string[] {
     args.push("-v", `${spec.hostSocketPath}:/var/run/docker.sock`);
     if (spec.dockerSocketGid) {
       args.push("--group-add", spec.dockerSocketGid);
+    }
+    if (spec.hostWorkDir) {
+      args.push(
+        "-v",
+        `${spec.hostWorkDir}:${spec.hostWorkDir}`,
+        "-e",
+        `HOST_WORK_DIR=${spec.hostWorkDir}`,
+      );
     }
   }
   args.push(spec.image);

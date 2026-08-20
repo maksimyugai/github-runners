@@ -78,6 +78,13 @@ export function createLauncher(
         const repo = event.repository.name;
         const token = await auth.getInstallationToken(owner);
         const runnerName = `shared-runner-${repo}-${event.workflow_job.id}`;
+        // Only the docker tier ever shells out to docker/podman itself
+        // (Docker-outside-of-Docker), so only it needs its work folder to
+        // live at a path that's real on the host, not just inside this
+        // container — see docker-run.ts's hostWorkDir doc comment.
+        const hostWorkDir = tier.useDockerSocket
+          ? `/tmp/github-runners-work/${runnerName}`
+          : undefined;
         const jitConfig = await generateJitConfig(
           {},
           token,
@@ -86,6 +93,7 @@ export function createLauncher(
           tier.labels,
           runnerName,
           config.runnerGroupId,
+          hostWorkDir ?? "_work",
         );
         const args = buildDockerRunArgs({
           image: tier.image,
@@ -98,6 +106,7 @@ export function createLauncher(
           dockerSocketGid: tier.useDockerSocket
             ? deps.dockerSocketGid
             : undefined,
+          hostWorkDir,
           cacheVolumes: isPrivateRepo(event)
             ? config.cacheVolumes
             : config.publicCacheVolumes,

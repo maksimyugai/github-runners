@@ -38,6 +38,32 @@ Deno.test("generateJitConfig posts to the repo endpoint and returns the encoded 
   });
 });
 
+Deno.test("generateJitConfig sends a custom work_folder when given one", async () => {
+  let calledBody: unknown;
+  const fetchImpl = (_url: string | URL, init?: RequestInit) => {
+    calledBody = JSON.parse(init!.body as string);
+    return Promise.resolve(
+      new Response(JSON.stringify({ encoded_jit_config: "blob" }), {
+        status: 201,
+      }),
+    );
+  };
+  await generateJitConfig(
+    { fetchImpl },
+    "ghs_token",
+    "iumalabs",
+    "example-web",
+    ["self-hosted", "docker"],
+    "shared-runner-example-web-7",
+    1,
+    "/tmp/github-runners-work/shared-runner-example-web-7",
+  );
+  assertEquals(
+    (calledBody as { work_folder: string }).work_folder,
+    "/tmp/github-runners-work/shared-runner-example-web-7",
+  );
+});
+
 Deno.test("generateJitConfig throws with the response status on failure", async () => {
   const fetchImpl = () =>
     Promise.resolve(new Response("nope", { status: 422 }));

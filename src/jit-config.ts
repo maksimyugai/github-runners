@@ -8,6 +8,7 @@ export async function generateJitConfig(
   labels: string[],
   runnerName: string,
   runnerGroupId: number,
+  workFolder = "_work",
 ): Promise<string> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const response = await fetchImpl(
@@ -23,7 +24,7 @@ export async function generateJitConfig(
         name: runnerName,
         runner_group_id: runnerGroupId,
         labels,
-        work_folder: "_work",
+        work_folder: workFolder,
       }),
     },
   );
