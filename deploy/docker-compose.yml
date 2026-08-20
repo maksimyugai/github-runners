@@ -23,7 +23,13 @@ services:
     # HOST_DOCKER_SOCKET_PATH in orchestrator.env — see deploy/RUNBOOK.md.
     volumes:
       - ${HOST_DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
-    restart: unless-stopped
+    # `always`, not `unless-stopped`: Podman's built-in podman-restart.service
+    # (which restarts containers on boot, via `loginctl enable-linger` +
+    # `systemctl --user enable podman-restart.service` — see RUNBOOK.md) only
+    # picks up containers matching `--filter restart-policy=always`. Verified
+    # live: `unless-stopped` containers are silently skipped by that filter,
+    # so they'd never come back after a reboot despite the service running.
+    restart: always
 
   cloudflared:
     container_name: github-runners-cloudflared
@@ -38,7 +44,13 @@ services:
     # dashboard's Public Hostname tab for this tunnel, not locally — see
     # deploy/RUNBOOK.md.
     env_file: cloudflared.env
-    restart: unless-stopped
+    # `always`, not `unless-stopped`: Podman's built-in podman-restart.service
+    # (which restarts containers on boot, via `loginctl enable-linger` +
+    # `systemctl --user enable podman-restart.service` — see RUNBOOK.md) only
+    # picks up containers matching `--filter restart-policy=always`. Verified
+    # live: `unless-stopped` containers are silently skipped by that filter,
+    # so they'd never come back after a reboot despite the service running.
+    restart: always
 
 # Explicit `name:` on each — without it Compose prefixes the project name
 # (deploy_deno-cache), diverging from the unprefixed names src/docker-run.ts

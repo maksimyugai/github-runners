@@ -212,12 +212,31 @@ the private one.
    `podman compose -f
    deploy/docker-compose.yml up -d`, depending on what's
    installed — the compose file format is identical either way).
-8. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
+8. **Make the stack survive a reboot** (only needed for rootless Podman — real
+   Docker's system-wide `dockerd` already restarts `--restart` containers on
+   boot on its own):
+   - `loginctl enable-linger $(whoami)` — without this, rootless Podman's entire
+     user session (socket, storage, everything) only exists while you're
+     actually logged in; on a bare reboot before login there's no rootless
+     Podman running at all to restart anything.
+   - `systemctl --user enable --now podman-restart.service` — the unit that
+     walks containers and restarts eligible ones whenever the user's systemd
+     session starts (which linger now guarantees happens at boot).
+   - This is why `docker-compose.yml` uses `restart: always`, not the more
+     conservative `unless-stopped`: Podman's built-in `podman-restart.service`
+     filters strictly on `--filter restart-policy=always` — verified live that
+     `unless-stopped` containers are silently invisible to that filter and never
+     come back after a reboot, even with linger and the service both enabled.
+     The tradeoff: an explicit `podman stop` won't "stick" across a later
+     session restart the way `unless-stopped` would — acceptable here since this
+     stack is meant to run continuously.
+9. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
    crontab — `prune-caches.sh` does its own podman/docker detection the same way
    (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE` setting is
    needed unless you want to force one. (The `VAR=value` must come _after_ the
    five time fields — cron treats a leading `VAR=value` as a crontab-wide
-   assignment line, not part of a job.)
+   assignment line, not part of a job.) Cron itself runs independently of any
+   login session, so it doesn't need the linger fix above.
 
 ## Rollout order (spec §7)
 
