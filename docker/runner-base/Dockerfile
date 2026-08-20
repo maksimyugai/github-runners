@@ -11,6 +11,22 @@ RUN useradd -m -s /bin/bash runner \
 
 RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s "v${DENO_VERSION}"
 
+# A baseline system Node, independent of any project's own actions/setup-node
+# step (or lack of one). Some tooling needs Node transparently regardless of
+# project stack — e.g. CodeQL's JavaScript/TypeScript extractor shells out to
+# `node` internally to run its TS parser, which GitHub-hosted ubuntu-latest
+# satisfies for free since Node is always preinstalled there, but our image
+# doesn't bake in Node by design (see docs/requirements.md's Caching
+# section — every project resolves its own version via setup-node). A
+# Deno-only project with no setup-node step in its CodeQL workflow (e.g.
+# example-bot) has no Node at all otherwise, and CodeQL's analyze step fails
+# with "Could not start Node.js. It is required for TypeScript extraction" —
+# reproduced live. A project's own setup-node step (if it has one) still
+# takes priority on PATH, so this doesn't fight version-pinned projects.
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
 # Resolved fresh at every image build: ephemeral runners can't self-update, and
 # GitHub rejects registrations from versions too far behind, so a hardcoded pin
 # would go stale. Rebuild the image periodically to pick up new releases.
