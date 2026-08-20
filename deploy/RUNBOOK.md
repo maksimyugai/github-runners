@@ -16,6 +16,40 @@ hands an arbitrary external contributor host-level access. This is especially
 critical for the `docker` tier because of the socket mount. When in doubt, leave
 the job on GitHub-hosted runners.
 
+### Fork-safe `runs-on` for public repos with an unrestricted `pull_request` trigger
+
+A public repo commonly wants `pull_request` (any) as a CI trigger — including
+PRs from forks, which is exactly the case the warning above rules out for
+`self-hosted`. Don't drop self-hosted CI entirely for these repos; instead make
+`runs-on` conditional on whether the PR's head repo is the same repo (same-repo
+PRs and pushes to main are trusted — the author already has write access or the
+code is already merged) or a fork (untrusted — falls back to GitHub-hosted):
+
+```yaml
+runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
+```
+
+Swap the tier label (`general`/`docker`/`deploy`) in the `fromJSON(...)` array
+per job. `push` events have no `pull_request` context, so the condition is
+always false for them — pushes to main always get the self-hosted runner.
+`github.event.pull_request.head.repo.full_name` is populated by GitHub itself
+from the PR's actual origin, not attacker-controlled content, so it can't be
+spoofed from inside the PR's own diff.
+
+This is the standard for every **public** repo in this rollout — a repo's
+GitHub-hosted-vs-self-hosted split isn't just "which jobs never see a fork PR,"
+it's "which jobs use this conditional." Private repos don't need it (no external
+fork PRs possible), but it's harmless to add there too if a repo might go public
+later.
+
+Discovered live during example-web's migration (public repo, unrestricted
+`pull_request` on `ci.yml`) — and retroactively confirms iumalabs/example-bot
+needed the same fix: it was already public and already migrated with a bare
+`[self-hosted, general]` on `ci.yml`/`codeql.yml`'s `pull_request`-triggered
+jobs, before this pattern existed. No fork PR had actually been opened against
+it in the exposure window (verified via `gh pr list`), but the gap was real.
+Fixed in the same pass as example-web's rollout.
+
 ## Cache pool isolation (public vs private repos)
 
 Every job's cache mounts (`~/.cache/deno`, `~/.npm`, `~/.cache/ms-playwright`,
