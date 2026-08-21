@@ -385,12 +385,24 @@ the private one.
   container's network namespace. Whether the actual failure mode is
   slirp4netns's DNS proxy having a brief cold-start race, or WARP inconsistently
   intercepting the container's own DNS traffic, wasn't isolated further.
-  Mitigated (not root-caused) in `entrypoint.sh`: a bounded best-effort retry
-  loop (up to 5 seconds) resolves a real hostname before handing off to the
-  actual job, so a cold-start race doesn't fail an otherwise-good job. If this
-  recurs mid-job (not just at the very start) or the mitigation isn't enough,
-  that's a sign the root cause needs isolating further rather than just retried
-  around.
+  Attempted mitigation (not root-caused) in `entrypoint.sh`: a bounded
+  best-effort retry loop (up to 5 seconds) resolves a real hostname before
+  handing off to the actual job. **Confirmed live this doesn't fully hold** —
+  recurred on example-pdf's `gitleaks` job (a Node-based action) after the
+  mitigation was deployed. Direct reproduction attempts failed to reproduce it
+  at all: 150 concurrent plain `getent hosts` lookups (5 containers × 30) and
+  200 concurrent Node `dns.lookup()` calls (5 containers × 40, since the
+  failures observed were specifically in Node-based actions/npm, and Node's own
+  DNS path via libuv differs from glibc's) both came back 100% clean. So either
+  it's a genuinely low-probability race rarer than ~350 synthetic attempts would
+  catch, or it depends on real CI-run conditions the synthetic test didn't
+  replicate (several different tier images starting concurrently, real disk I/O
+  from checkouts, etc. — not just N copies of one cached image). Current
+  guidance: treat as known, occasional CI-infra flakiness — rerun the failed job
+  (self-resolves historically) or add a step-level retry wrapper (e.g.
+  `nick-fields/retry`) around network-sensitive steps in the affected repo's own
+  workflow. Revisit with more targeted instrumentation if this becomes frequent
+  rather than occasional.
 - **`cloudflared` container exits or the tunnel shows down in the dashboard**:
   `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
   dashboard (which invalidates the old token) — check
