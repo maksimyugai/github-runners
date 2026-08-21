@@ -27,6 +27,19 @@ if [[ -n "${HOST_WORK_DIR:-}" ]]; then
   sudo chown -R runner:runner "${HOST_WORK_DIR}"
 fi
 
+# Best-effort warm-up for a DNS race reproduced live under rootless Podman:
+# a job's very first external DNS lookup intermittently fails with
+# "getaddrinfo EAI_AGAIN", while later lookups in the same job succeed —
+# consistent with slirp4netns's DNS proxy not being fully ready in the
+# first moment after container start (the container's resolvers are its
+# own, not the host's real ones — confirmed live they differ). Bounded to
+# a few seconds; if DNS is genuinely unavailable this just falls through
+# and the job fails with its own clear error, same as before.
+for _ in 1 2 3 4 5; do
+  getent hosts github.com >/dev/null 2>&1 && break
+  sleep 1
+done
+
 # The official actions/runner binary accepts a base64 JIT config directly,
 # self-registers, runs exactly one job, then exits — no config.sh/registration
 # token flow needed (see spec §2 / GitHub's generate-jitconfig docs).

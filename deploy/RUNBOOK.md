@@ -319,6 +319,25 @@ the private one.
   `hostWorkDir`) plus a matching `DOCKER_HOST` env var so plain `docker` CLI
   calls still find it without relying on the old fixed-path default. Reproduced
   live via example-pdf's `sast` job (`container: image: semgrep/semgrep`).
+- **A job's very first external DNS lookup intermittently fails with
+  `getaddrinfo EAI_AGAIN <host>`, while later lookups in the same job (or a
+  concurrent job's jobs) succeed fine**: reproduced live, general-tier, not tied
+  to any particular job's own steps. Root cause not fully proven, but a real
+  discrepancy was confirmed: on a laptop running Cloudflare WARP, the host's
+  actual DNS resolvers (via `resolvectl status`, routed through the
+  `CloudflareWARP` interface) are different addresses than what a rootless
+  Podman container's own `/etc/resolv.conf` gets (slirp4netns's own DNS proxy
+  plus a raw, non-WARP-routed resolver) — containers can't reach the host's
+  WARP-routed resolvers directly since those are host-loopback-only, outside the
+  container's network namespace. Whether the actual failure mode is
+  slirp4netns's DNS proxy having a brief cold-start race, or WARP inconsistently
+  intercepting the container's own DNS traffic, wasn't isolated further.
+  Mitigated (not root-caused) in `entrypoint.sh`: a bounded best-effort retry
+  loop (up to 5 seconds) resolves a real hostname before handing off to the
+  actual job, so a cold-start race doesn't fail an otherwise-good job. If this
+  recurs mid-job (not just at the very start) or the mitigation isn't enough,
+  that's a sign the root cause needs isolating further rather than just retried
+  around.
 - **`cloudflared` container exits or the tunnel shows down in the dashboard**:
   `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
   dashboard (which invalidates the old token) — check
