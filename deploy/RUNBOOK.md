@@ -230,13 +230,21 @@ the private one.
      The tradeoff: an explicit `podman stop` won't "stick" across a later
      session restart the way `unless-stopped` would — acceptable here since this
      stack is meant to run continuously.
-9. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
-   crontab — `prune-caches.sh` does its own podman/docker detection the same way
-   (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE` setting is
-   needed unless you want to force one. (The `VAR=value` must come _after_ the
-   five time fields — cron treats a leading `VAR=value` as a crontab-wide
-   assignment line, not part of a job.) Cron itself runs independently of any
-   login session, so it doesn't need the linger fix above.
+9. **If any onboarded repo uses a GitHub Actions container job** (a job with
+   `container: image: ...`, not just a step that runs `docker run`) **on the
+   `docker` tier under rootless Podman**, symlink the real socket to the
+   conventional Docker path so actions-runner's hardcoded container-job socket
+   auto-mount can find it — see the Troubleshooting entry below ("A GitHub
+   Actions container job ... fails ... mkdir /var/run/docker.sock: permission
+   denied") for the exact commands and why it's needed. Skip this if no
+   onboarded repo uses container jobs.
+10. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
+    crontab — `prune-caches.sh` does its own podman/docker detection the same
+    way (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE`
+    setting is needed unless you want to force one. (The `VAR=value` must come
+    _after_ the five time fields — cron treats a leading `VAR=value` as a
+    crontab-wide assignment line, not part of a job.) Cron itself runs
+    independently of any login session, so it doesn't need the linger fix above.
 
 ## Rollout order (spec §7)
 
@@ -309,16 +317,33 @@ the private one.
   Docker-outside-of-Docker path-mismatch class of bug as above, but a different
   code path — this one is actions-runner's own container-job feature
   auto-injecting the Docker socket into the job's container via a nested
-  `docker create -v <path>:<path>`, reusing whatever path string it itself sees
-  the socket at. Before the fix, that was always the fixed internal path
-  `/var/run/docker.sock` regardless of where the real socket lived on the host,
-  so under rootless Podman (real socket under `/run/user/<uid>/podman/`) the
-  host daemon had nothing to bind-mount at literal `/var/run/docker.sock` and
-  failed the same way `hostWorkDir` did. Fixed by mounting the host socket at
-  that _same_ real path inside the container too (source == target, like
-  `hostWorkDir`) plus a matching `DOCKER_HOST` env var so plain `docker` CLI
-  calls still find it without relying on the old fixed-path default. Reproduced
-  live via example-pdf's `sast` job (`container: image: semgrep/semgrep`).
+  `docker create -v /var/run/docker.sock:/var/run/docker.sock`. Unlike a job
+  step's own `docker run`, this specific auto-injection is **hardcoded** to that
+  literal path inside actions-runner itself — it does not consult `DOCKER_HOST`
+  or anything else we control, so `src/docker-run.ts`'s source==target socket
+  mount (which does fix plain `docker run` steps, e.g. example-web's gitleaks) does
+  not reach this code path at all. Confirmed live: the generated `docker create`
+  command was byte-identical before and after that fix. Under rootless Podman
+  (real socket under `/run/user/<uid>/podman/`, not `/var/run/`) the host daemon
+  has nothing to bind-mount at literal `/var/run/docker.sock` and fails.
+
+  **Fix (one-time, host-level, requires root):** make `/var/run/docker.sock`
+  literally exist on the host, pointing at the real rootless socket:
+  ```bash
+  sudo ln -sf /run/user/1000/podman/podman.sock /var/run/docker.sock
+  echo 'L /var/run/docker.sock - - - - /run/user/1000/podman/podman.sock' \
+    | sudo tee /etc/tmpfiles.d/podman-docker-compat.conf
+  ```
+  The symlink alone works immediately but doesn't survive a reboot (`/var/run`
+  is tmpfs); the `tmpfiles.d` rule makes systemd recreate it at every boot, the
+  same mechanism the linger/podman-restart fix above relies on. Substitute your
+  actual rootless socket path/uid if different from `/run/user/1000/...`.
+  Symlink target permissions are unchanged (still owner/group-only on the real
+  socket), so this doesn't grant any new access — it only adds an alias path at
+  the location several tools (not just actions-runner) assume by default.
+  Verified live: the same `docker create -v /var/run/docker.sock:...` mount that
+  failed before now succeeds. Reproduced/fixed live via example-pdf's `sast` job
+  (`container: image: semgrep/semgrep`).
 - **A job's very first external DNS lookup intermittently fails with
   `getaddrinfo EAI_AGAIN <host>`, while later lookups in the same job (or a
   concurrent job's jobs) succeed fine**: reproduced live, general-tier, not tied
