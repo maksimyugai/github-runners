@@ -344,6 +344,33 @@ the private one.
   Verified live: the same `docker create -v /var/run/docker.sock:...` mount that
   failed before now succeeds. Reproduced/fixed live via example-pdf's `sast` job
   (`container: image: semgrep/semgrep`).
+- **GitHub Actions container jobs (`container: image: ...`) are not
+  well-supported on the `docker` tier under rootless Podman, full stop — avoid
+  the feature rather than chasing it.** Beyond the Docker-socket mount above,
+  actions-runner's container-job feature bind-mounts _more_ of its own internal
+  paths into the job container as part of the same `docker create` — confirmed
+  live it also does `-v
+  /home/runner/actions-runner/externals:/__e:ro` (its
+  bundled Node runtime, used to drive the job container) — which hits the
+  identical Docker-outside-of-Docker path-mismatch as `_work` did, since
+  `externals` only exists inside the ephemeral runner container, not the real
+  host. Unlike `_work`, this one isn't a per-job unique directory — it's static
+  content baked into the `runner-base` image — so the fix shape is different
+  (extract it once per image build to a fixed host path, bind-mount read-only),
+  and there's no guarantee it's the _last_ internal path actions-runner's
+  container-job machinery bind-mounts; a future actions-runner version could add
+  more without warning. **Given that, the recommended fix is to not use
+  `container: image: ...` jobs on this infrastructure at all** — rewrite the job
+  as a regular job whose steps invoke `docker run` explicitly instead (exactly
+  the pattern example-web's `gitleaks` job already uses successfully, e.g.
+  `docker run --rm -v
+  "$PWD:/src" -w /src <image> <command...>`). A job step's
+  own `docker run` only ever needs `$PWD` to resolve (already fixed via
+  `hostWorkDir`) — it never triggers any of actions-runner's own extra internal
+  bind-mounts, because those are specific to the `container:` YAML sugar, not to
+  a step that manually shells out to `docker`. Reproduced live via example-pdf's
+  `sast` job; resolved by rewriting it as an explicit `docker run` step rather
+  than continuing to chase individual internal mount paths.
 - **A job's very first external DNS lookup intermittently fails with
   `getaddrinfo EAI_AGAIN <host>`, while later lookups in the same job (or a
   concurrent job's jobs) succeed fine**: reproduced live, general-tier, not tied
