@@ -40,7 +40,7 @@ Deno.test("buildDockerRunArgs includes --rm, name, cache mounts, and the JIT con
   );
 });
 
-Deno.test("buildDockerRunArgs mounts the given host socket path at the fixed internal path when useDockerSocket is true", () => {
+Deno.test("buildDockerRunArgs mounts the host socket path at that same identical path (source == target) when useDockerSocket is true", () => {
   const args = buildDockerRunArgs({
     ...BASE_SPEC,
     useDockerSocket: true,
@@ -50,17 +50,37 @@ Deno.test("buildDockerRunArgs mounts the given host socket path at the fixed int
     args.includes("/var/run/docker.sock:/var/run/docker.sock"),
     true,
   );
+  assertEquals(args.includes("DOCKER_HOST=unix:///var/run/docker.sock"), true);
 });
 
-Deno.test("buildDockerRunArgs uses the real host socket path, not a hardcoded one — e.g. a rootless Podman user socket", () => {
+Deno.test("buildDockerRunArgs mounts a rootless Podman socket at its own real path, not remapped to /var/run/docker.sock", () => {
   const args = buildDockerRunArgs({
     ...BASE_SPEC,
     useDockerSocket: true,
     hostSocketPath: "/run/user/1000/podman/podman.sock",
   });
+  // Source == target: a mismatched internal path is exactly the bug this
+  // guards against — GitHub Actions' container-job feature (e.g. `container:
+  // image: ...` jobs) does its own nested docker-socket bind mount reusing
+  // whatever path it sees the socket at, which only resolves against the
+  // *host* filesystem if that path is real there too. Reproduced live as
+  // "mkdir /var/run/docker.sock: permission denied" under rootless Podman,
+  // where the real socket lives under /run/user/<uid>/podman/, not /var/run/.
+  assertEquals(
+    args.includes(
+      "/run/user/1000/podman/podman.sock:/run/user/1000/podman/podman.sock",
+    ),
+    true,
+  );
+  assertEquals(
+    args.includes(
+      "DOCKER_HOST=unix:///run/user/1000/podman/podman.sock",
+    ),
+    true,
+  );
   assertEquals(
     args.includes("/run/user/1000/podman/podman.sock:/var/run/docker.sock"),
-    true,
+    false,
   );
   assertEquals(
     args.includes("/var/run/docker.sock:/var/run/docker.sock"),

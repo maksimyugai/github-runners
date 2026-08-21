@@ -84,7 +84,7 @@ Deno.test("launch threads hostSocketPath into the RunSpec for docker-tier launch
   await launcher.launch(event(9), dockerTier);
   assertEquals(
     capturedArgs.includes(
-      "/run/user/1000/podman/podman.sock:/var/run/docker.sock",
+      "/run/user/1000/podman/podman.sock:/run/user/1000/podman/podman.sock",
     ),
     true,
   );

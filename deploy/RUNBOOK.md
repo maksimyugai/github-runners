@@ -303,6 +303,22 @@ the private one.
   volumes — it's unique per job and would otherwise accumulate under `/tmp`
   forever. Reproduced live via example-web's `gitleaks` job
   (`docker run -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks ...`).
+- **A GitHub Actions _container job_ (`container: image: ...`) fails on the
+  `docker`-tier with `mkdir /var/run/docker.sock: permission denied`, even
+  though a job step's own `docker run` works fine**: the same
+  Docker-outside-of-Docker path-mismatch class of bug as above, but a different
+  code path — this one is actions-runner's own container-job feature
+  auto-injecting the Docker socket into the job's container via a nested
+  `docker create -v <path>:<path>`, reusing whatever path string it itself sees
+  the socket at. Before the fix, that was always the fixed internal path
+  `/var/run/docker.sock` regardless of where the real socket lived on the host,
+  so under rootless Podman (real socket under `/run/user/<uid>/podman/`) the
+  host daemon had nothing to bind-mount at literal `/var/run/docker.sock` and
+  failed the same way `hostWorkDir` did. Fixed by mounting the host socket at
+  that _same_ real path inside the container too (source == target, like
+  `hostWorkDir`) plus a matching `DOCKER_HOST` env var so plain `docker` CLI
+  calls still find it without relying on the old fixed-path default. Reproduced
+  live via example-pdf's `sast` job (`container: image: semgrep/semgrep`).
 - **`cloudflared` container exits or the tunnel shows down in the dashboard**:
   `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
   dashboard (which invalidates the old token) — check

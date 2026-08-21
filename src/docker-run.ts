@@ -6,10 +6,22 @@ export interface RunSpec {
   /**
    * The real path to the host's container-engine socket (e.g.
    * "/var/run/docker.sock" for dockerd, or a rootless Podman user socket like
-   * "/run/user/1000/podman/podman.sock"). This is the *host* filesystem path
-   * — the spawned container's `docker`/`podman` CLI is always mounted at the
-   * fixed internal path "/var/run/docker.sock" regardless of where the real
-   * socket lives on the host. Required when useDockerSocket is true.
+   * "/run/user/1000/podman/podman.sock"). This is the *host* filesystem path,
+   * and it's mounted at that *same* path inside the spawned container — not
+   * remapped to a fixed "/var/run/docker.sock" — because GitHub Actions'
+   * container-job feature (used e.g. by a `container: image: ...` job) does
+   * its own nested `docker create -v <path>:<path>` to inject the socket into
+   * the job's container, reusing whatever path string it itself sees the
+   * socket at. If that string doesn't match a real path on the *host*
+   * filesystem (true whenever the internal mount point is a fixed path that
+   * differs from the real rootless Podman socket location), the host daemon
+   * fails trying to create the mountpoint — reproduced live as "mkdir
+   * /var/run/docker.sock: permission denied" on a container-job (Semgrep SAST)
+   * run under rootless Podman, where the real socket lives under
+   * /run/user/<uid>/podman/, not /var/run/. Mounting source==target sidesteps
+   * this the same way hostWorkDir does below. DOCKER_HOST is set to match so
+   * plain `docker` CLI calls (which default to assuming
+   * /var/run/docker.sock) find it too. Required when useDockerSocket is true.
    */
   hostSocketPath?: string;
   /**
@@ -64,7 +76,12 @@ export function buildDockerRunArgs(spec: RunSpec): string[] {
         "hostSocketPath is required when useDockerSocket is true",
       );
     }
-    args.push("-v", `${spec.hostSocketPath}:/var/run/docker.sock`);
+    args.push(
+      "-v",
+      `${spec.hostSocketPath}:${spec.hostSocketPath}`,
+      "-e",
+      `DOCKER_HOST=unix://${spec.hostSocketPath}`,
+    );
     if (spec.dockerSocketGid) {
       args.push("--group-add", spec.dockerSocketGid);
     }
