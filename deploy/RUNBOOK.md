@@ -230,14 +230,15 @@ the private one.
      The tradeoff: an explicit `podman stop` won't "stick" across a later
      session restart the way `unless-stopped` would — acceptable here since this
      stack is meant to run continuously.
-9. **If any onboarded repo uses a GitHub Actions container job** (a job with
-   `container: image: ...`, not just a step that runs `docker run`) **on the
-   `docker` tier under rootless Podman**, symlink the real socket to the
-   conventional Docker path so actions-runner's hardcoded container-job socket
-   auto-mount can find it — see the Troubleshooting entry below ("A GitHub
-   Actions container job ... fails ... mkdir /var/run/docker.sock: permission
-   denied") for the exact commands and why it's needed. Skip this if no
-   onboarded repo uses container jobs.
+9. Symlink the real rootless Podman socket to the conventional Docker path —
+   several tools beyond this service assume `/var/run/docker.sock` by default,
+   and it's a prerequisite for a job step's own `docker run` under the `docker`
+   tier. See the Troubleshooting entry below ("A GitHub Actions container job
+   ... fails ... mkdir /var/run/docker.sock: permission denied") for the exact
+   commands. **Note:** this alone does not make GitHub Actions
+   `container: image: ...` jobs work — see the next Troubleshooting entry for
+   why that YAML feature specifically isn't supported on this infra even with
+   the symlink in place.
 10. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
     crontab — `prune-caches.sh` does its own podman/docker detection the same
     way (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE`
