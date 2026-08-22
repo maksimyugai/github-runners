@@ -43,16 +43,61 @@ done
 # The official actions/runner binary accepts a base64 JIT config directly,
 # self-registers, runs exactly one job, then exits — no config.sh/registration
 # token flow needed (see spec §2 / GitHub's generate-jitconfig docs).
-if [[ -n "${HOST_WORK_DIR:-}" ]]; then
-  # Can't just `exec` here: the host-side directory this job wrote into
-  # needs removing once the job is done, or it accumulates under /tmp
-  # forever (unlike the cache volumes, this path is unique per job, not
-  # reused). sudo covers files left root-owned by a nested `docker run`
-  # inside the job (e.g. a tool container that writes as root).
-  ./run.sh --jitconfig "${JIT_CONFIG}"
-  status=$?
-  sudo rm -rf "${HOST_WORK_DIR}"
-  exit "${status}"
+#
+# Run.sh in the background with a watchdog rather than `exec`: a JIT-registered
+# runner's assigned job can be cancelled/superseded on GitHub's side (e.g. a
+# concurrency-group cancellation racing this container's own startup) before
+# it manages to connect — the runner has no way to know and just sits
+# "Listening for Jobs" forever, silently occupying a concurrency slot.
+# Reproduced live: a runner idle 50+ minutes with zero queued/in_progress jobs
+# for that repo. Normal job pickup is single-digit seconds in every real run
+# observed, so a generous timeout well above that catches only genuinely
+# orphaned runners. `exec` couldn't coexist with this since we need to keep
+# running after the runner process to decide whether to kill it and clean up.
+JOB_PICKUP_TIMEOUT_SECONDS=120
+JOB_LOG="$(mktemp)"
+trap 'rm -f "${JOB_LOG}"' EXIT
+# Forward termination signals to the runner (and the watchdog) — `exec`
+# used to get this for free by replacing the shell outright; backgrounding
+# the runner means this script is PID 1 now and must forward explicitly, or
+# a `podman stop` would just wait out the full timeout before SIGKILL.
+trap 'kill -TERM "${RUNNER_PID:-}" "${WATCHDOG_PID:-}" 2>/dev/null || true' TERM INT
+
+./run.sh --jitconfig "${JIT_CONFIG}" > >(tee "${JOB_LOG}") 2>&1 &
+RUNNER_PID=$!
+
+(
+  elapsed=0
+  while ((elapsed < JOB_PICKUP_TIMEOUT_SECONDS)); do
+    grep -q "Running job:" "${JOB_LOG}" 2>/dev/null && exit 0
+    kill -0 "${RUNNER_PID}" 2>/dev/null || exit 0
+    sleep 5
+    elapsed=$((elapsed + 5))
+  done
+  if kill -0 "${RUNNER_PID}" 2>/dev/null && ! grep -q "Running job:" "${JOB_LOG}" 2>/dev/null; then
+    echo "No job picked up within ${JOB_PICKUP_TIMEOUT_SECONDS}s — assuming the assigned job was cancelled/superseded before this runner connected. Terminating to free the concurrency slot." >&2
+    kill "${RUNNER_PID}" 2>/dev/null || true
+  fi
+) &
+WATCHDOG_PID=$!
+
+# Not a bare `./run.sh ...; status=$?` — under `set -e`, run.sh (or here,
+# `wait`) failing as a standalone statement would exit the script immediately,
+# skipping the HOST_WORK_DIR cleanup below entirely on any failed job. Wrapped
+# as an `if` condition is exempt from errexit.
+if wait "${RUNNER_PID}"; then
+  status=0
 else
-  exec ./run.sh --jitconfig "${JIT_CONFIG}"
+  status=$?
 fi
+kill "${WATCHDOG_PID}" 2>/dev/null || true
+
+# HOST_WORK_DIR (docker tier only) needs removing once the job is done, or it
+# accumulates under /tmp forever (unlike the cache volumes, this path is
+# unique per job, not reused). sudo covers files left root-owned by a nested
+# `docker run` inside the job (e.g. a tool container that writes as root).
+if [[ -n "${HOST_WORK_DIR:-}" ]]; then
+  sudo rm -rf "${HOST_WORK_DIR}"
+fi
+
+exit "${status}"

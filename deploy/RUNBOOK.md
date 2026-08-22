@@ -403,6 +403,25 @@ the private one.
   `nick-fields/retry`) around network-sensitive steps in the affected repo's own
   workflow. Revisit with more targeted instrumentation if this becomes frequent
   rather than occasional.
+- **A runner container sits alive for a long time (`podman ps` shows it `Up` for
+  many minutes) contributing nothing — its logs show "Listening for Jobs" and
+  never "Running job: ..."**: the job it was JIT-registered for was cancelled or
+  superseded on GitHub's side (e.g. a `concurrency:
+  cancel-in-progress: true`
+  group cancelling it in favor of a newer push) before this runner managed to
+  connect and get assigned that job. The runner has no way to know and just sits
+  there — reproduced live as a container idle 50+ minutes with zero
+  `queued`/`in_progress` runs left for that repo on GitHub's side (checked via
+  `gh api
+  "repos/<owner>/<repo>/actions/runs?status=in_progress"`), silently
+  occupying one of the tier's concurrency slots the whole time and starving
+  other real jobs behind it (surfaces to the user as "there are free-looking
+  runners but my job is still queued"). Fixed in `entrypoint.sh`: a watchdog
+  kills the runner if it hasn't logged "Running job:" within 2 minutes (normal
+  pickup is single-digit seconds in every real run observed, so this has
+  generous margin). If you still see a long-idle runner after this fix shipped,
+  that's worth investigating rather than assuming — the timeout may need to be
+  shorter, or something else is wrong.
 - **`cloudflared` container exits or the tunnel shows down in the dashboard**:
   `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
   dashboard (which invalidates the old token) — check
