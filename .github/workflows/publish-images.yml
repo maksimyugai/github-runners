@@ -4,9 +4,11 @@
 # without cloning this repo or building anything locally — see
 # deploy/RUNBOOK.md.
 #
-# Runs on GitHub-hosted ubuntu-latest deliberately, not this project's own
-# shared self-hosted runners — bootstrapping the image-publish step through
-# the very infrastructure it produces would be a chicken-and-egg problem.
+# Runs on our own shared self-hosted runners (docker tier — needs a working
+# `docker build`/`docker push`), same as every other onboarded project. Not
+# a bootstrap problem in practice: the docker-tier image already exists on
+# the host from a prior local build, so this workflow's own run doesn't
+# depend on the artifact it produces.
 name: Publish runner images
 
 on:
@@ -19,7 +21,12 @@ on:
       - "deno.json"
       - "deno.lock"
       - ".github/workflows/publish-images.yml"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Extra tag to publish alongside :latest (e.g. v1.2.3) — set automatically by release-please.yml on a new release, leave blank otherwise"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,30 +37,29 @@ env:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, docker]
     steps:
       - uses: actions/checkout@v5
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Build and push orchestrator
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: deploy/orchestrator.Dockerfile
-          push: true
-          tags: ${{ env.IMAGE_PREFIX }}-orchestrator:latest
+        run: |
+          docker build -t "${IMAGE_PREFIX}-orchestrator:latest" -f deploy/orchestrator.Dockerfile .
+          docker push "${IMAGE_PREFIX}-orchestrator:latest"
+          if [ -n "${{ inputs.version }}" ]; then
+            docker tag "${IMAGE_PREFIX}-orchestrator:latest" "${IMAGE_PREFIX}-orchestrator:${{ inputs.version }}"
+            docker push "${IMAGE_PREFIX}-orchestrator:${{ inputs.version }}"
+          fi
 
       # runner-docker's Dockerfile builds FROM runner-base:latest as a local
-      # tag (not a registry reference), so these two are built in sequence
-      # on the same daemon rather than via build-push-action independently —
-      # keeps local dev (`podman build`/`docker build` by hand) identical to
-      # what CI does, no separate FROM-a-registry-tag code path to diverge.
+      # tag (not a registry reference), so these two are built in sequence on
+      # the same daemon — keeps local dev (`podman build`/`docker build` by
+      # hand) identical to what CI does, no separate
+      # FROM-a-registry-tag code path to diverge. Plain `docker build`/`push`
+      # throughout (not docker/build-push-action's buildx path) since
+      # runner-docker only installs docker-ce-cli, not the buildx plugin.
       - name: Build runner-base
         run: docker build -t runner-base:latest docker/runner-base
 
@@ -61,6 +67,10 @@ jobs:
         run: |
           docker tag runner-base:latest "${IMAGE_PREFIX}-runner-base:latest"
           docker push "${IMAGE_PREFIX}-runner-base:latest"
+          if [ -n "${{ inputs.version }}" ]; then
+            docker tag runner-base:latest "${IMAGE_PREFIX}-runner-base:${{ inputs.version }}"
+            docker push "${IMAGE_PREFIX}-runner-base:${{ inputs.version }}"
+          fi
 
       - name: Build runner-docker
         run: docker build -t runner-docker:latest docker/runner-docker
@@ -69,3 +79,7 @@ jobs:
         run: |
           docker tag runner-docker:latest "${IMAGE_PREFIX}-runner-docker:latest"
           docker push "${IMAGE_PREFIX}-runner-docker:latest"
+          if [ -n "${{ inputs.version }}" ]; then
+            docker tag runner-docker:latest "${IMAGE_PREFIX}-runner-docker:${{ inputs.version }}"
+            docker push "${IMAGE_PREFIX}-runner-docker:${{ inputs.version }}"
+          fi
