@@ -1,0 +1,71 @@
+# Publishes the three images this service needs (orchestrator, runner-base,
+# runner-docker) to GHCR, so a new deployment on any other machine can just
+# `docker compose up` / `podman-compose up` against deploy/docker-compose.yml
+# without cloning this repo or building anything locally — see
+# deploy/RUNBOOK.md.
+#
+# Runs on GitHub-hosted ubuntu-latest deliberately, not this project's own
+# shared self-hosted runners — bootstrapping the image-publish step through
+# the very infrastructure it produces would be a chicken-and-egg problem.
+name: Publish runner images
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docker/**"
+      - "deploy/orchestrator.Dockerfile"
+      - "src/**"
+      - "deno.json"
+      - "deno.lock"
+      - ".github/workflows/publish-images.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/github-runners
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push orchestrator
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/orchestrator.Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-orchestrator:latest
+
+      # runner-docker's Dockerfile builds FROM runner-base:latest as a local
+      # tag (not a registry reference), so these two are built in sequence
+      # on the same daemon rather than via build-push-action independently —
+      # keeps local dev (`podman build`/`docker build` by hand) identical to
+      # what CI does, no separate FROM-a-registry-tag code path to diverge.
+      - name: Build runner-base
+        run: docker build -t runner-base:latest docker/runner-base
+
+      - name: Tag and push runner-base
+        run: |
+          docker tag runner-base:latest "${IMAGE_PREFIX}-runner-base:latest"
+          docker push "${IMAGE_PREFIX}-runner-base:latest"
+
+      - name: Build runner-docker
+        run: docker build -t runner-docker:latest docker/runner-docker
+
+      - name: Tag and push runner-docker
+        run: |
+          docker tag runner-docker:latest "${IMAGE_PREFIX}-runner-docker:latest"
+          docker push "${IMAGE_PREFIX}-runner-docker:latest"

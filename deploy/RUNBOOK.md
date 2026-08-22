@@ -198,14 +198,34 @@ the private one.
      only ever an alias on your host (as on this laptop), leave
      `CONTAINER_RUNTIME` unset and let detection find the real `podman` binary
      instead.
-6. Build the runner images:
-   `docker build -t runner-base:latest docker/runner-base` and
-   `docker build -t runner-docker:latest docker/runner-docker` — substitute
-   `podman build` if that's your real binary (same flags). `runner-base`
-   resolves the latest `actions/runner` release from GitHub's API at build time
-   rather than pinning a version, so rebuilding the images periodically (e.g.
-   monthly) is how you stay current — ephemeral runners can't self-update, and
-   GitHub eventually refuses registrations from versions too far behind.
+6. **Nothing to build.** All three images (orchestrator, `runner-base`,
+   `runner-docker`) are published to GHCR by
+   `.github/workflows/publish-images.yml` on every push to `main` —
+   `deploy/
+   docker-compose.yml` and `orchestrator.env.example`'s
+   `IMAGE_RUNNER_BASE`/ `IMAGE_RUNNER_DOCKER` already point at them, so step 7
+   below just pulls. This is what makes this repo portable to a new machine
+   without a full checkout: grab `deploy/docker-compose.yml` + the
+   `.env.example` files, fill in secrets, `docker compose up -d`. `runner-base`
+   re-resolves the latest `actions/runner` release from GitHub's API at build
+   time rather than pinning a version, so the published image goes stale the
+   same way a locally built one would — re-run the publish workflow periodically
+   (e.g. monthly, via `workflow_dispatch`) to stay current; ephemeral runners
+   can't self-update, and GitHub eventually refuses registrations from versions
+   too far behind.
+
+   **If you're testing a local change to `docker/` or
+   `deploy/
+   orchestrator.Dockerfile` before it's published:** build locally
+   as before (`docker build -t runner-base:latest docker/runner-base`, then
+   `docker build -t runner-docker:latest docker/runner-docker`, substituting
+   `podman build` if that's your real binary) and point `IMAGE_RUNNER_BASE`/
+   `IMAGE_RUNNER_DOCKER` in `orchestrator.env` at those local tags instead of
+   the `ghcr.io/...` ones; for the orchestrator itself,
+   `docker compose
+   build` (or `podman-compose build`) picks up
+   `deploy/docker-compose.yml`'s `build:` block and uses that instead of
+   pulling.
 7. `docker compose -f deploy/docker-compose.yml up -d` (or
    `podman-compose -f
    deploy/docker-compose.yml up -d` /
