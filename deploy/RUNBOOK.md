@@ -242,6 +242,19 @@ the private one.
    - `systemctl --user enable --now podman-restart.service` — the unit that
      walks containers and restarts eligible ones whenever the user's systemd
      session starts (which linger now guarantees happens at boot).
+   - `systemctl --user enable --now podman.socket` — this is what actually
+     creates `/run/user/<uid>/podman/podman.sock` on disk (systemd
+     socket-activation; the path doesn't exist until this unit is active).
+     Without it enabled, `podman-restart.service` can win the race at boot
+     and try to start the orchestrator before the socket file exists: its
+     bind mount source is missing, so `podman start` fails with `crun:
+     cannot stat` `.../podman.sock`: No such file or directory` and the
+     container is left in `Created` status — never running, and
+     `podman-restart.service` won't retry it. Confirmed live: this is
+     exactly what happened after a reboot with `podman.socket` left at its
+     default `disabled` state, while `cloudflared` (no socket dependency)
+     started fine. Fix if it's already happened: `systemctl --user enable
+     --now podman.socket && podman start github-runners-orchestrator`.
    - This is why `docker-compose.yml` uses `restart: always`, not the more
      conservative `unless-stopped`: Podman's built-in `podman-restart.service`
      filters strictly on `--filter restart-policy=always` — verified live that
