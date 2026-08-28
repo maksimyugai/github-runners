@@ -20,6 +20,9 @@ Deno.test("buildDockerRunArgs includes --rm, name, cache mounts, and the JIT con
   assertEquals(args.includes("--rm"), true);
   assertEquals(args.includes("--name"), true);
   assertEquals(args.includes(BASE_SPEC.containerName), true);
+  assertEquals(args[args.indexOf("--dns")], "--dns");
+  assertEquals(args[args.indexOf("--dns") + 1], "1.1.1.1");
+  assertEquals(args[args.lastIndexOf("--dns") + 1], "8.8.8.8");
   assertEquals(args.includes("-v"), true);
   assertEquals(args.includes("deno-cache:/home/runner/.cache/deno"), true);
   assertEquals(args.includes("npm-cache:/home/runner/.npm"), true);
