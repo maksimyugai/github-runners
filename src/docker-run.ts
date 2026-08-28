@@ -59,6 +59,21 @@ export function buildDockerRunArgs(spec: RunSpec): string[] {
     "--rm",
     "--name",
     spec.containerName,
+    // Pin real public resolvers instead of relying on the engine's default
+    // resolv.conf generation. Confirmed live under rootless Podman on a host
+    // running Cloudflare WARP: the container never actually reaches the
+    // host's WARP-routed resolvers (those are loopback-only, unreachable from
+    // the container's netns) — it falls back through slirp4netns's own proxy
+    // then a raw LAN resolver instead, a single-threaded path shared across
+    // every concurrently-running container. Reproduced as intermittent
+    // `getaddrinfo EAI_AGAIN`/timeouts under concurrent job load (see
+    // RUNBOOK.md's DNS flakiness troubleshooting entry). Two different
+    // providers (not a same-vendor pair like 1.1.1.1/1.0.0.1) so a
+    // provider-side DNS issue isn't also a single point of failure here.
+    "--dns",
+    "1.1.1.1",
+    "--dns",
+    "8.8.8.8",
     "-e",
     `JIT_CONFIG=${spec.jitConfig}`,
     "-v",
