@@ -436,6 +436,39 @@ the private one.
   `nick-fields/retry`) around network-sensitive steps in the affected repo's own
   workflow. Revisit with more targeted instrumentation if this becomes frequent
   rather than occasional.
+  **Update — confirmed broader than first thought:** example-pdf reported four
+  more failures, all `[self-hosted, general]`, none at the "very first lookup"
+  — mid-job, against varied external hosts (`www.nbkr.kg`, `api.github.com` +
+  an Azure blob endpoint in the cache/upload-artifact steps, `api.binance.com`,
+  another Azure blob host in a later `upload-artifact` step), and a fifth run
+  where a lookup didn't fail outright but hung for two consecutive ~10s
+  timeouts. So the existing entrypoint.sh retry (which only covers the
+  container's first lookup before the job starts) doesn't cover this shape at
+  all. Confirmed live via a throwaway container's `/etc/resolv.conf`:
+  `nameserver 10.0.2.3` (slirp4netns's own proxy) then `nameserver
+  192.168.10.1` (the host's real LAN router resolver, reached bypassing WARP
+  entirely) — never the host's actual WARP-routed resolvers, which are
+  loopback-only and unreachable from the container's netns. slirp4netns is a
+  single-threaded user-space proxy shared across every concurrently-running
+  container, which fits the reported correlation (failures landed specifically
+  when a PR's CI and E2E jobs were running in parallel). Not reproduced
+  synthetically yet (15 sequential lookups from one idle container: 15/15
+  clean, consistent with the earlier failed reproduction attempts above) — a
+  concurrent-load repro hasn't been tried. Candidate fix, not yet implemented:
+  pin an explicit resolver for job containers (e.g. `1.1.1.1`, or a local
+  caching resolver) instead of relying on Podman's host-resolv.conf-derived
+  fallback chain.
+  **Application-level lesson worth repeating to other repos on this
+  infra:** in example-pdf's case, the DNS failure crashed the entire `workerd`
+  isolate rather than failing one request, because the outbound `fetch` calls
+  had no timeout — a transport-level DNS failure hung/killed the whole worker
+  instead of just that call, taking ~15 unrelated tests down with it in one
+  run. example-pdf fixed this on their side (`AbortSignal.timeout(5_000)` plus
+  error handling on every outbound fetch, including a JWKS call in
+  auth-middleware that ran on every request). Any project running in
+  `workerd` (or similar) on these shared runners should give every outbound
+  `fetch` an explicit timeout for the same reason — it turns an infra-side DNS
+  flap into one failed operation instead of a crashed process.
 - **A runner container sits alive for a long time (`podman ps` shows it `Up` for
   many minutes) contributing nothing — its logs show "Listening for Jobs" and
   never "Running job: ..."**: the job it was JIT-registered for was cancelled or
