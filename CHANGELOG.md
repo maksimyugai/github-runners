@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/maksimyugai/github-runners/compare/v0.1.1...v0.2.0) (2026-12-14)
+
+
+### Features
+
+* add runner version update script ([d3c1173](https://github.com/maksimyugai/github-runners/commit/d3c117343d75d4e423ba5da95c765eeadb33e8bc))
+* add runner version update script ([2215c06](https://github.com/maksimyugai/github-runners/commit/2215c0625f2eaf1813116e8d50247e4fbf647382))
+
 ## [0.1.1](https://github.com/maksimyugai/github-runners/compare/v0.1.0...v0.1.1) (2026-08-22)
 
 
