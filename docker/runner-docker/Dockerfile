@@ -1,4 +1,5 @@
-FROM runner-base:latest
+ARG RUNNER_BASE_IMAGE=runner-base:latest
+FROM ${RUNNER_BASE_IMAGE}
 
 USER root
 RUN curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /usr/share/keyrings/docker-archive-keyring.asc \

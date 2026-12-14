@@ -198,21 +198,20 @@ the private one.
      only ever an alias on your host (as on this laptop), leave
      `CONTAINER_RUNTIME` unset and let detection find the real `podman` binary
      instead.
-6. **Nothing to build.** All three images (orchestrator, `runner-base`,
-   `runner-docker`) are published to GHCR by
-   `.github/workflows/publish-images.yml` on every push to `main` —
-   `deploy/
-   docker-compose.yml` and `orchestrator.env.example`'s
-   `IMAGE_RUNNER_BASE`/ `IMAGE_RUNNER_DOCKER` already point at them, so step 7
-   below just pulls. This is what makes this repo portable to a new machine
-   without a full checkout: grab `deploy/docker-compose.yml` + the
-   `.env.example` files, fill in secrets, `docker compose up -d`. `runner-base`
-   re-resolves the latest `actions/runner` release from GitHub's API at build
-   time rather than pinning a version, so the published image goes stale the
-   same way a locally built one would — re-run the publish workflow periodically
-   (e.g. monthly, via `workflow_dispatch`) to stay current; ephemeral runners
-   can't self-update, and GitHub eventually refuses registrations from versions
-   too far behind.
+6. **Use the published images.** The `Publish runner images` workflow publishes
+   the orchestrator, `runner-base`, and `runner-docker` to GHCR on relevant
+   pushes to `main`. `deploy/docker-compose.yml` and the image references in
+   `orchestrator.env.example` already point at these packages. To deploy from
+   another machine, copy the Compose file and the environment file templates,
+   fill in the secrets, and run `docker compose up -d`.
+
+   **Update the Actions Runner version** on the Podman host with
+   `./scripts/update-runner-version.sh 2.339.0`. The script builds and verifies
+   both images, waits for active runners to exit, and recreates `orchestrator`
+   with the new local image tags. It saves the version in
+   `docker/runner-base/runner-version.txt`. Running the script without a version
+   uses that file. A change to the version file on `main` triggers publication of
+   both runner images to GHCR.
 
    **If you're testing a local change to `docker/` or
    `deploy/
