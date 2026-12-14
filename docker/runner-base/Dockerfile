@@ -27,16 +27,14 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Resolved fresh at every image build: ephemeral runners can't self-update, and
-# GitHub rejects registrations from versions too far behind, so a hardcoded pin
-# would go stale. Rebuild the image periodically to pick up new releases.
-RUN RUNNER_VERSION=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest \
-      | grep -oP '"tag_name":\s*"v\K[^"]+') \
+# Both runner images use the version pinned in this file.
+COPY runner-version.txt /tmp/runner-version.txt
+RUN RUNNER_VERSION=$(cat /tmp/runner-version.txt) \
     && curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz" \
       -o /tmp/runner.tar.gz \
     && mkdir -p /home/runner/actions-runner \
     && tar xzf /tmp/runner.tar.gz -C /home/runner/actions-runner \
-    && rm /tmp/runner.tar.gz \
+    && rm /tmp/runner.tar.gz /tmp/runner-version.txt \
     && /home/runner/actions-runner/bin/installdependencies.sh
 
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
