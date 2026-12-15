@@ -115,12 +115,11 @@ the private one.
      Install App picker, which is confusing to hit after the fact (the org just
      silently doesn't show up as an install target).
 2. Install the App:
-   - On the `iumalabs` org, selecting: example-web, example-bot, example-site. Note the
-     installation ID from the URL after installing (or
+   - On the `iumalabs` org, selecting: example-web, example-bot, example-site,
+     example-api. Note the installation ID from the URL after installing (or
      `gh api /orgs/iumalabs/installation`).
    - On the personal `maksimyugai` account, selecting: example-game,
-     example-pdf, example-api. Note that installation ID
-     too.
+     example-pdf. Note that installation ID too.
    - Fill both into `GITHUB_INSTALLATIONS` in `orchestrator.env`.
 3. Create the Cloudflare Tunnel entirely in the dashboard — no local
    `cloudflared` CLI, login, or credentials file needed, so this containerized

@@ -5,7 +5,7 @@ projects — [example-game](https://github.com/maksimyugai/example-game),
 [example-web](https://github.com/iumalabs/example-web),
 [example-bot](https://github.com/iumalabs/example-bot),
 [example-pdf](https://github.com/maksimyugai/example-pdf),
-[example-api](https://github.com/maksimyugai/example-api), and
+[example-api](https://github.com/iumalabs/example-api), and
 [example-site](https://github.com/iumalabs/example-site) — ran out of GitHub Actions
 minutes. This service replaces their GitHub-hosted runners with a pool of
 ephemeral, self-hosted Docker containers running on the operator's own hardware.
