@@ -6,7 +6,8 @@ name: github-runners-scaleset
 services:
   orchestrator-go:
     container_name: github-runners-orchestrator-go
-    image: ghcr.io/maksimyugai/github-runners-orchestrator-go:latest
+    # First published with v0.4.0; see docker-compose.yml about the version.
+    image: ghcr.io/maksimyugai/github-runners-orchestrator-go:${ORCHESTRATOR_TAG:-v0.3.0} # x-release-please-version
     build:
       context: ..
       dockerfile: deploy/orchestrator-go.Dockerfile

@@ -197,10 +197,11 @@ the private one.
      only ever an alias on your host (as on this laptop), leave
      `CONTAINER_RUNTIME` unset and let detection find the real `podman` binary
      instead.
-6. **Use the published images.** The `Publish runner images` workflow publishes
-   the orchestrator, `runner-base`, and `runner-docker` to GHCR on relevant
-   pushes to `main`. `deploy/docker-compose.yml` and the image references in
-   `orchestrator.env.example` already point at these packages. To deploy from
+6. **Use the published images.** The `Publish images` workflow publishes the
+   orchestrators, `runner-base`, and `runner-docker` to GHCR. Each release gets
+   `vX.Y.Z` and moves `latest`. Pushes to `main` only move `edge`, which is
+   unreleased code for testing. The Compose files pin the orchestrator to the
+   newest release, and `orchestrator.env.example` uses `latest` for the runners. To deploy from
    another machine, copy the Compose file and the environment file templates,
    fill in the secrets, and run `docker compose up -d`.
 
@@ -209,8 +210,12 @@ the private one.
    both images, waits for active runners to exit, and recreates `orchestrator`
    with the new local image tags. It saves the version in
    `docker/runner-base/runner-version.txt`. Running the script without a version
-   uses that file. A change to the version file on `main` triggers publication of
-   both runner images to GHCR.
+   uses that file. A change to the version file reaches the published images with
+   the next release.
+
+   **Update the orchestrator** after merging a release PR and waiting for its
+   `Publish images` run: `git pull`, then run the `up` command from step 7. To go
+   back, set `ORCHESTRATOR_TAG=vX.Y.Z` in `deploy/.env` and run it again.
 
    **Refresh preinstalled system packages.** `runner-base` includes the apt
    packages Playwright needs for Chromium. They age with the image, and E2E jobs

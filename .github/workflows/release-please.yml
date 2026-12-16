@@ -1,8 +1,6 @@
 # Maintains a standing release PR from Conventional Commits, cuts a tagged
-# GitHub Release when it's merged, and on that release dispatches
-# publish-images.yml with the new version so images get a real semver tag
-# alongside :latest — not just floating tags with no way to pin/roll back a
-# deployment.
+# GitHub Release when it's merged, and then runs publish-images.yml on the new
+# tag, which publishes the versioned images and moves :latest.
 name: release-please
 
 on:
@@ -27,12 +25,12 @@ jobs:
       # the release above) can't trigger another workflow's `on: push`, so
       # dispatch publish-images.yml explicitly instead — same pattern
       # example-api's release-please.yml uses to kick off its own deploy.
-      - name: Publish images tagged with the new version
+      # On the tag, not main, which may already contain later commits.
+      - name: Publish the release images
         if: ${{ steps.release.outputs.release_created }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh workflow run publish-images.yml \
             --repo "${{ github.repository }}" \
-            --ref main \
-            -f version="${{ steps.release.outputs.tag_name }}"
+            --ref "${{ steps.release.outputs.tag_name }}"

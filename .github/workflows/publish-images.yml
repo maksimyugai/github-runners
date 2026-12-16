@@ -1,23 +1,23 @@
-# Publishes the three images this service needs (orchestrator, runner-base,
-# runner-docker) to GHCR, so a new deployment on any other machine can just
-# `docker compose up` / `podman-compose up` against deploy/docker-compose.yml
-# without cloning this repo or building anything locally — see
-# deploy/RUNBOOK.md.
+# Publishes the images this service needs to GHCR, so another machine can run
+# deploy/docker-compose.yml without building anything — see deploy/RUNBOOK.md.
 #
-# Runs on our own shared self-hosted runners (docker tier — needs a working
-# `docker build`/`docker push`), same as every other onboarded project. Not
-# a bootstrap problem in practice: the docker-tier image already exists on
-# the host from a prior local build, so this workflow's own run doesn't
-# depend on the artifact it produces.
-name: Publish runner images
+#   push to main       -> :edge, unreleased code for testing
+#   run on a vX.Y.Z tag -> :vX.Y.Z, and :latest if it is the newest release
+#
+# release-please.yml starts the second kind on the tag itself, so a versioned
+# image always contains exactly the code of its release.
+#
+# Runs on our own docker tier. The builds therefore also land in the host's
+# image store, which is why the Compose files pin a version: a build must not
+# change what the next container recreation starts.
+name: Publish images
 
 on:
   push:
     branches: ["main"]
     paths:
       - "docker/**"
-      - "deploy/orchestrator.Dockerfile"
-      - "deploy/orchestrator-go.Dockerfile"
+      - "deploy/*.Dockerfile"
       - "cmd/**"
       - "internal/**"
       - "go.mod"
@@ -27,15 +27,15 @@ on:
       - "deno.lock"
       - ".github/workflows/publish-images.yml"
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Extra tag to publish alongside :latest (e.g. v1.2.3) — set automatically by release-please.yml on a new release, leave blank otherwise"
-        required: false
-        type: string
 
 permissions:
   contents: read
   packages: write
+
+# Per ref, so that a push to main never cancels a waiting release build.
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/github-runners
@@ -46,54 +46,54 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Choose tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          case "${GITHUB_REF}" in
+            refs/heads/main)
+              tag=edge
+              also=
+              ;;
+            refs/tags/v*)
+              tag="${GITHUB_REF_NAME}"
+              also=
+              # Rebuilding an old release must not move :latest back.
+              if [ "$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName --jq .tagName)" = "${tag}" ]; then
+                also=latest
+              fi
+              ;;
+            *)
+              echo "Run this workflow on main or on a v* tag, not on ${GITHUB_REF}." >&2
+              exit 1
+              ;;
+          esac
+          echo "Publishing :${tag} ${also:+and :${also}}"
+          echo "TAG=${tag}" >> "${GITHUB_ENV}"
+          echo "ALSO=${also}" >> "${GITHUB_ENV}"
+
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Build and push orchestrator
+      # Plain `docker build`, because the docker tier has no buildx plugin.
+      # runner-docker builds on the runner-base image made here, by its full
+      # tag, so that an edge and a release build cannot mix their layers.
+      - name: Build
         run: |
-          docker build -t "${IMAGE_PREFIX}-orchestrator:latest" -f deploy/orchestrator.Dockerfile .
-          docker push "${IMAGE_PREFIX}-orchestrator:latest"
-          if [ -n "${{ inputs.version }}" ]; then
-            docker tag "${IMAGE_PREFIX}-orchestrator:latest" "${IMAGE_PREFIX}-orchestrator:${{ inputs.version }}"
-            docker push "${IMAGE_PREFIX}-orchestrator:${{ inputs.version }}"
-          fi
+          docker build -t "${IMAGE_PREFIX}-orchestrator:${TAG}" -f deploy/orchestrator.Dockerfile .
+          docker build -t "${IMAGE_PREFIX}-orchestrator-go:${TAG}" -f deploy/orchestrator-go.Dockerfile .
+          docker build -t "${IMAGE_PREFIX}-runner-base:${TAG}" docker/runner-base
+          docker build -t "${IMAGE_PREFIX}-runner-docker:${TAG}" \
+            --build-arg "RUNNER_BASE_IMAGE=${IMAGE_PREFIX}-runner-base:${TAG}" docker/runner-docker
 
-      - name: Build and push the Go orchestrator
+      # Only after every build succeeded, so a release is never half published.
+      - name: Push
         run: |
-          docker build -t "${IMAGE_PREFIX}-orchestrator-go:latest" -f deploy/orchestrator-go.Dockerfile .
-          docker push "${IMAGE_PREFIX}-orchestrator-go:latest"
-          if [ -n "${{ inputs.version }}" ]; then
-            docker tag "${IMAGE_PREFIX}-orchestrator-go:latest" "${IMAGE_PREFIX}-orchestrator-go:${{ inputs.version }}"
-            docker push "${IMAGE_PREFIX}-orchestrator-go:${{ inputs.version }}"
-          fi
-
-      # runner-docker's Dockerfile builds FROM runner-base:latest as a local
-      # tag (not a registry reference), so these two are built in sequence on
-      # the same daemon — keeps local dev (`podman build`/`docker build` by
-      # hand) identical to what CI does, no separate
-      # FROM-a-registry-tag code path to diverge. Plain `docker build`/`push`
-      # throughout (not docker/build-push-action's buildx path) since
-      # runner-docker only installs docker-ce-cli, not the buildx plugin.
-      - name: Build runner-base
-        run: docker build -t runner-base:latest docker/runner-base
-
-      - name: Tag and push runner-base
-        run: |
-          docker tag runner-base:latest "${IMAGE_PREFIX}-runner-base:latest"
-          docker push "${IMAGE_PREFIX}-runner-base:latest"
-          if [ -n "${{ inputs.version }}" ]; then
-            docker tag runner-base:latest "${IMAGE_PREFIX}-runner-base:${{ inputs.version }}"
-            docker push "${IMAGE_PREFIX}-runner-base:${{ inputs.version }}"
-          fi
-
-      - name: Build runner-docker
-        run: docker build -t runner-docker:latest docker/runner-docker
-
-      - name: Tag and push runner-docker
-        run: |
-          docker tag runner-docker:latest "${IMAGE_PREFIX}-runner-docker:latest"
-          docker push "${IMAGE_PREFIX}-runner-docker:latest"
-          if [ -n "${{ inputs.version }}" ]; then
-            docker tag runner-docker:latest "${IMAGE_PREFIX}-runner-docker:${{ inputs.version }}"
-            docker push "${IMAGE_PREFIX}-runner-docker:${{ inputs.version }}"
-          fi
+          for tag in "${TAG}" ${ALSO}; do
+            for image in orchestrator orchestrator-go runner-base runner-docker; do
+              if [ "${tag}" != "${TAG}" ]; then
+                docker tag "${IMAGE_PREFIX}-${image}:${TAG}" "${IMAGE_PREFIX}-${image}:${tag}"
+              fi
+              docker push "${IMAGE_PREFIX}-${image}:${tag}"
+            done
+          done
