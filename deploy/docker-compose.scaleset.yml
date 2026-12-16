@@ -1,0 +1,23 @@
+# The Go orchestrator, which takes over from the one in docker-compose.yml one
+# repository at a time; see "Move a repository to scale sets" in RUNBOOK.md.
+# A separate file, because podman-compose 1.0.6 does not support profiles.
+name: github-runners-scaleset
+
+services:
+  orchestrator-go:
+    container_name: github-runners-orchestrator-go
+    image: ghcr.io/maksimyugai/github-runners-orchestrator-go:latest
+    build:
+      context: ..
+      dockerfile: deploy/orchestrator-go.Dockerfile
+    env_file: orchestrator-go.env
+    volumes:
+      - ${HOST_DOCKER_SOCKET_PATH:-/var/run/docker.sock}:/var/run/docker.sock
+      # To remove the docker tier's work folders. All of /tmp, because the
+      # folder inside it disappears on reboot and a missing source would keep
+      # the container from starting.
+      - /tmp:/tmp
+    # Time to close sessions, so that the next start does not have to wait for
+    # them to expire. Runner containers keep running.
+    stop_grace_period: 30s
+    restart: always

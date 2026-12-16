@@ -1,0 +1,310 @@
+// Package orchestrator matches the jobs GitHub assigns with runner containers.
+package orchestrator
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/actions/scaleset"
+	"github.com/google/uuid"
+	"github.com/maksimyugai/github-runners/internal/budget"
+	"github.com/maksimyugai/github-runners/internal/config"
+	"github.com/maksimyugai/github-runners/internal/runner"
+)
+
+const (
+	reconcileEvery = 2 * time.Second
+	// completionGrace is how long a finished runner keeps counting as serving
+	// its job while GitHub has not reported the completion.
+	completionGrace = time.Minute
+	createdGrace    = time.Minute
+	startTimeout    = 30 * time.Second
+	startRetry      = 10 * time.Second
+	logLines        = 50
+)
+
+// Containers runs runner containers. *runner.Engine implements it.
+type Containers interface {
+	Start(ctx context.Context, s runner.Spec) error
+	List(ctx context.Context) ([]runner.Container, error)
+	Remove(ctx context.Context, c runner.Container) error
+	Result(ctx context.Context, id string, lines int) (exitCode int, tail string, err error)
+}
+
+// pool is the state of one scale set. Manager.mu guards the mutable fields.
+type pool struct {
+	key  budget.Key
+	repo config.Repo
+	tier config.Tier
+	set  ScaleSet
+	log  *slog.Logger
+
+	assigned     int
+	waitingSince time.Time
+	retryAt      time.Time
+	finished     map[string]time.Time // exited runners whose completion is not reported
+	completed    map[string]bool      // reported completions whose container still exists
+	capacity     int
+	changed      chan struct{} // closed when capacity changes
+}
+
+// Manager serves a fixed group of scale sets within shared limits.
+type Manager struct {
+	limits     budget.Limits
+	containers Containers
+	private    func(context.Context, config.Repo) bool
+	socketPath string
+	socketGID  string
+	wake       chan struct{}
+
+	mu    sync.Mutex
+	pools map[budget.Key]*pool
+	// exited holds containers already handled, in case removing one fails.
+	exited map[string]bool
+}
+
+// NewManager creates a manager. The sets must cover every tier of every
+// repository in cfg.
+func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, private func(context.Context, config.Repo) bool, socketGID string) *Manager {
+	m := &Manager{
+		limits:     budget.Limits{Total: cfg.MaxTotal, Tier: map[string]int{}},
+		containers: c, private: private,
+		socketPath: cfg.HostSocketPath, socketGID: socketGID,
+		wake:  make(chan struct{}, 1),
+		pools: map[budget.Key]*pool{}, exited: map[string]bool{},
+	}
+	for name, tier := range cfg.Tiers {
+		m.limits.Tier[name] = tier.Max
+	}
+	for _, repo := range cfg.Repos {
+		for _, tier := range repo.Tiers {
+			key := budget.Key{Repo: repo.FullName(), Tier: tier}
+			m.pools[key] = &pool{
+				key: key, repo: repo, tier: cfg.Tiers[tier], set: sets[key],
+				log:      slog.With("repo", key.Repo, "tier", tier),
+				finished: map[string]time.Time{}, completed: map[string]bool{},
+				changed: make(chan struct{}),
+			}
+		}
+	}
+	return m
+}
+
+// Run serves jobs until ctx is canceled. Runners keep running after it
+// returns, and the next process adopts them.
+func (m *Manager) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	for _, p := range m.pools {
+		wg.Go(func() { m.serve(ctx, p) })
+	}
+	tick := time.NewTicker(reconcileEvery)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		m.reconcile(ctx)
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
+		case <-m.wake:
+		}
+	}
+	wg.Wait()
+}
+
+// record stores what GitHub reported and wakes the reconcile loop.
+func (m *Manager) record(p *pool, stats *scaleset.RunnerScaleSetStatistic, msg *scaleset.RunnerScaleSetMessage) {
+	m.mu.Lock()
+	if stats != nil {
+		p.assigned = stats.TotalAssignedJobs
+	}
+	if msg != nil {
+		for _, j := range msg.JobStartedMessages {
+			p.log.Info("job started", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID)
+		}
+		for _, j := range msg.JobCompletedMessages {
+			p.log.Info("job completed", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID, "result", j.Result)
+			if j.RunnerName == "" {
+				continue // The assignment ended before a runner took the job.
+			}
+			if _, ok := p.finished[j.RunnerName]; ok {
+				delete(p.finished, j.RunnerName)
+			} else {
+				p.completed[j.RunnerName] = true
+			}
+		}
+	}
+	m.mu.Unlock()
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+// offer returns the capacity to report and a channel that closes when it
+// changes.
+func (m *Manager) offer(p *pool) (int, <-chan struct{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return p.capacity, p.changed
+}
+
+// reconcile is the only code that starts and removes containers.
+func (m *Manager) reconcile(ctx context.Context) {
+	listCtx, cancel := context.WithTimeout(ctx, startTimeout)
+	containers, err := m.containers.List(listCtx)
+	cancel()
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("cannot list containers", "err", err)
+		}
+		return
+	}
+
+	starts, remove := m.plan(containers, time.Now())
+	var wg sync.WaitGroup
+	for _, c := range remove {
+		wg.Go(func() { m.remove(ctx, c) })
+	}
+	for _, p := range starts {
+		wg.Go(func() { m.start(ctx, p) })
+	}
+	wg.Wait()
+}
+
+// plan updates the pools from the real containers, publishes new capacities,
+// and returns the work to do.
+func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*pool, remove []runner.Container) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	occupied, served := map[budget.Key]int{}, map[budget.Key]int{}
+	present := map[string]bool{}
+	for _, c := range containers {
+		present[c.Name] = true
+		key := budget.Key{Repo: c.Repo, Tier: c.Tier}
+		p := m.pools[key] // nil if the repository has left the configuration
+		switch {
+		case c.State == runner.Exited:
+			remove = append(remove, c)
+			if p != nil && !m.exited[c.Name] && !p.completed[c.Name] {
+				p.finished[c.Name] = now
+			}
+			m.exited[c.Name] = true
+		case c.State == runner.Created && now.Sub(c.Created) > createdGrace:
+			remove = append(remove, c)
+		default:
+			occupied[key]++
+			if p != nil && !p.completed[c.Name] {
+				served[key]++
+			}
+		}
+	}
+	for name := range m.exited {
+		if !present[name] {
+			delete(m.exited, name)
+		}
+	}
+
+	var states []budget.Pool
+	for key, p := range m.pools {
+		for name := range p.completed {
+			if !present[name] {
+				delete(p.completed, name)
+			}
+		}
+		for name, at := range p.finished {
+			if now.Sub(at) > completionGrace {
+				delete(p.finished, name)
+			}
+		}
+		s := budget.Pool{Key: key, Assigned: p.assigned, Occupied: occupied[key], Served: served[key] + len(p.finished)}
+		if s.Assigned <= s.Served {
+			p.waitingSince = time.Time{}
+		} else if p.waitingSince.IsZero() {
+			p.waitingSince = now
+		}
+		s.WaitingSince = p.waitingSince
+		if now.Before(p.retryAt) {
+			s.Served = max(s.Served, s.Assigned) // Do not hold a slot it cannot use.
+		}
+		states = append(states, s)
+	}
+	for key, n := range occupied {
+		if m.pools[key] == nil {
+			states = append(states, budget.Pool{Key: key, Assigned: n, Occupied: n, Served: n})
+		}
+	}
+
+	keys, capacity := budget.Allocate(m.limits, states)
+	for _, key := range keys {
+		starts = append(starts, m.pools[key])
+	}
+	for key, p := range m.pools {
+		c := capacity[key]
+		if now.Before(p.retryAt) {
+			c = p.assigned
+		}
+		if c != p.capacity {
+			p.capacity = c
+			close(p.changed)
+			p.changed = make(chan struct{})
+		}
+	}
+	return starts, remove
+}
+
+func (m *Manager) remove(ctx context.Context, c runner.Container) {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	log := slog.With("repo", c.Repo, "tier", c.Tier, "runner", c.Name)
+	if c.State == runner.Exited {
+		code, tail, err := m.containers.Result(ctx, c.ID, logLines)
+		// The runner exits with code 0 even if it could not register, so also
+		// report a runner that never ran a job.
+		if err != nil || code != 0 || !strings.Contains(tail, "Running job:") {
+			log.Warn("runner failed", "exit_code", code, "log", tail, "err", err)
+		} else {
+			log.Info("runner finished")
+		}
+	} else {
+		log.Warn("removing a container that never started")
+	}
+	if err := m.containers.Remove(ctx, c); err != nil {
+		log.Error("cannot remove container", "err", err)
+	}
+}
+
+func (m *Manager) start(ctx context.Context, p *pool) {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	s := runner.Spec{
+		Name: runnerName(p.repo.Name), Image: p.tier.Image,
+		Repo: p.key.Repo, Tier: p.key.Tier,
+		Private: m.private(ctx, p.repo),
+	}
+	workFolder := "_work"
+	if p.tier.UseSocket {
+		workFolder = runner.WorkRoot + "/" + s.Name
+		s.SocketPath, s.SocketGID, s.WorkDir = m.socketPath, m.socketGID, workFolder
+	}
+	jit, err := p.set.JITConfig(ctx, s.Name, workFolder)
+	if err == nil {
+		s.JITConfig = jit
+		err = m.containers.Start(ctx, s)
+	}
+	if err != nil {
+		p.log.Error("cannot start runner", "runner", s.Name, "err", err)
+		m.mu.Lock()
+		p.retryAt = time.Now().Add(startRetry)
+		m.mu.Unlock()
+		return
+	}
+	p.log.Info("runner started", "runner", s.Name)
+}
+
+// runnerName returns a unique name within GitHub's limit of 64 characters.
+func runnerName(repo string) string {
+	return "shared-runner-" + repo[:min(len(repo), 40)] + "-" + uuid.NewString()[:8]
+}

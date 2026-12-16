@@ -97,7 +97,9 @@ kill "${WATCHDOG_PID}" 2>/dev/null || true
 # unique per job, not reused). sudo covers files left root-owned by a nested
 # `docker run` inside the job (e.g. a tool container that writes as root).
 if [[ -n "${HOST_WORK_DIR:-}" ]]; then
-  sudo rm -rf "${HOST_WORK_DIR}"
+  # Only the contents: the folder itself is a mount point in here, so removing
+  # it fails with "Device or resource busy". The orchestrator removes it.
+  sudo find "${HOST_WORK_DIR}" -mindepth 1 -delete
 fi
 
 exit "${status}"

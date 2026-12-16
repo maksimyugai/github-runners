@@ -1,0 +1,140 @@
+// Package config reads the orchestrator's settings from the environment.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Tier is a class of runner, selected by a workflow's runs-on label.
+type Tier struct {
+	Name, Image string
+	Max         int
+	// UseSocket gives jobs the host's container engine, which is equivalent to
+	// full access to the host user's account.
+	UseSocket bool
+}
+
+// Repo is a repository this orchestrator serves.
+type Repo struct {
+	Owner, Name    string
+	InstallationID int64
+	Tiers          []string
+}
+
+// FullName returns "owner/name".
+func (r Repo) FullName() string { return r.Owner + "/" + r.Name }
+
+// Config holds validated settings.
+type Config struct {
+	AppID, PrivateKey string
+	Repos             []Repo
+	// Installations maps a lowercase owner to its App installation ID.
+	Installations map[string]int64
+	Tiers         map[string]Tier
+	MaxTotal      int
+	// HostSocketPath is the container engine socket as the host sees it.
+	HostSocketPath string
+}
+
+// Load reads and validates the configuration, reporting every problem at once.
+func Load(getenv func(string) string) (Config, error) {
+	var errs []error
+	required := func(key string) string {
+		v := getenv(key)
+		if v == "" {
+			errs = append(errs, fmt.Errorf("%s is required", key))
+		}
+		return v
+	}
+	limit := func(key string) int {
+		v := required(key)
+		if v == "" {
+			return 0
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("%s must be a positive number, got %q", key, v))
+		}
+		return n
+	}
+	decode := func(key string, into any) {
+		if v := required(key); v != "" {
+			if err := json.Unmarshal([]byte(v), into); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", key, err))
+			}
+		}
+	}
+
+	base, docker := required("IMAGE_RUNNER_BASE"), required("IMAGE_RUNNER_DOCKER")
+	cfg := Config{
+		AppID: required("GITHUB_APP_ID"),
+		// Env files do not support multi-line values, so the key is stored
+		// with literal "\n" sequences.
+		PrivateKey:    strings.ReplaceAll(required("GITHUB_APP_PRIVATE_KEY"), `\n`, "\n"),
+		Installations: map[string]int64{},
+		Tiers: map[string]Tier{
+			"general": {Name: "general", Image: base, Max: limit("TIER_GENERAL_MAX_CONCURRENT")},
+			"docker":  {Name: "docker", Image: docker, Max: limit("TIER_DOCKER_MAX_CONCURRENT"), UseSocket: true},
+			"deploy":  {Name: "deploy", Image: base, Max: limit("TIER_DEPLOY_MAX_CONCURRENT")},
+		},
+		MaxTotal:       limit("MAX_CONCURRENT_TOTAL"),
+		HostSocketPath: getenv("HOST_DOCKER_SOCKET_PATH"),
+	}
+	if cfg.HostSocketPath == "" {
+		cfg.HostSocketPath = "/var/run/docker.sock"
+	}
+
+	var installations []struct {
+		Owner          string `json:"owner"`
+		InstallationID int64  `json:"installationId"`
+	}
+	decode("GITHUB_INSTALLATIONS", &installations)
+	for _, i := range installations {
+		cfg.Installations[strings.ToLower(i.Owner)] = i.InstallationID
+	}
+
+	var repos []struct {
+		Owner string   `json:"owner"`
+		Repo  string   `json:"repo"`
+		Tiers []string `json:"tiers"`
+	}
+	decode("GITHUB_REPOS", &repos)
+	seen := map[string]bool{}
+	for _, r := range repos {
+		if len(r.Tiers) == 0 {
+			continue // Still served by the webhook orchestrator.
+		}
+		repo := Repo{
+			Owner: r.Owner, Name: r.Repo, Tiers: r.Tiers,
+			InstallationID: cfg.Installations[strings.ToLower(r.Owner)],
+		}
+		name := repo.FullName()
+		if key := strings.ToLower(name); seen[key] {
+			errs = append(errs, fmt.Errorf("GITHUB_REPOS: duplicate repository %s", name))
+		} else {
+			seen[key] = true
+		}
+		if repo.InstallationID == 0 {
+			errs = append(errs, fmt.Errorf("GITHUB_REPOS: %s: no installation for this owner in GITHUB_INSTALLATIONS", name))
+		}
+		for i, tier := range r.Tiers {
+			if _, ok := cfg.Tiers[tier]; !ok {
+				errs = append(errs, fmt.Errorf("GITHUB_REPOS: %s: unknown tier %q", name, tier))
+			}
+			if slices.Contains(r.Tiers[:i], tier) {
+				errs = append(errs, fmt.Errorf("GITHUB_REPOS: %s: duplicate tier %q", name, tier))
+			}
+		}
+		cfg.Repos = append(cfg.Repos, repo)
+	}
+
+	if len(errs) > 0 {
+		return Config{}, errors.Join(errs...)
+	}
+	return cfg, nil
+}

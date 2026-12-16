@@ -81,6 +81,11 @@ module touches a real network/process/clock except `server.ts`):
 | `backstop.ts`   | periodic poll for jobs a webhook delivery may have missed          |
 | `server.ts`     | composition root — HTTP server + backstop timer                    |
 
+A Go replacement for `src/` lives in `cmd/` and `internal/`. It uses GitHub
+runner scale sets instead of webhooks and takes over one repository at a time.
+See the [design](docs/superpowers/specs/2026-12-16-go-scaleset-orchestrator-design.md)
+and "Move a repository to scale sets" in the [runbook](deploy/RUNBOOK.md).
+
 ## Development
 
 Requires [Deno](https://deno.com) 2.x.
@@ -88,6 +93,7 @@ Requires [Deno](https://deno.com) 2.x.
 ```bash
 deno task test    # run the test suite
 deno task check   # fmt --check + lint + typecheck
+go test ./...     # the Go orchestrator; add -race if a C compiler is installed
 ```
 
 ## Deploying

@@ -1,6 +1,6 @@
 # Go orchestrator on GitHub runner scale sets
 
-Status: awaiting approval. Issue: #13. Evidence: spike in #12, branch
+Status: approved. Issue: #13. Evidence: spike in #12, branch
 `CL-12-scaleset-spike`.
 
 ## Intent
@@ -109,8 +109,7 @@ The desired number of runners is `TotalAssignedJobs` from the latest statistics,
 never a count of messages. The actual number comes from listing containers by
 label, so a restarted process finds runners started by its predecessor.
 
-Reconciliation runs after each message, when a container exits, and every 5
-seconds. A finished container counts as active until its `JobCompleted` message
+Reconciliation runs after each message and every 2 seconds. A finished container counts as active until its `JobCompleted` message
 arrives or 60 seconds pass. This avoids starting a spare runner from stale
 statistics. A spare runner is still harmless: the existing entrypoint watchdog
 stops it after 120 seconds.
@@ -121,18 +120,18 @@ The limits keep their current meaning and values: 7 general, 3 docker, 2 deploy,
 12 in total, across all repositories. This is the hardest part of the design,
 because GitHub only knows the capacity of each scale set.
 
-- A pool reports its active runners plus the slots free in its tier and in
-  total. With no free slots it reports only its active runners, so GitHub
-  assigns it nothing new.
+- A pool reports its assigned jobs plus its share of the free slots, and at
+  least one while any slot is free. With no free slots it reports only its
+  assigned jobs, so GitHub gives it nothing new.
 - When the number of free slots changes, affected pools poll again at once.
 - Simultaneous bursts in several repositories can still assign more jobs than
   there are slots. The extra jobs wait locally, oldest first, and take the next
   free slots.
 - The limit on running containers is strict. Only assignments can overshoot.
 
-GitHub requeues an assigned job that gets no runner in time, up to three times.
-The exact timeout is unknown, so it must be measured before this part is built
-(see Verification).
+GitHub withdraws an assignment that gets no runner within five minutes, then
+assigns the job again. Small offers keep that rare: a new offer takes effect
+within a second, so a burst still fills the host quickly.
 
 ### Containers
 
@@ -156,7 +155,8 @@ last log lines if it failed, and removes it.
 The docker tier currently ends with `rm: cannot remove ... Device or resource
 busy`, because the entrypoint deletes its own mount point. The entrypoint will
 delete only the contents, and the orchestrator will remove the empty directory.
-For this, Compose mounts `/tmp/github-runners-work` into the orchestrator.
+For this, Compose mounts `/tmp` into the orchestrator. The folder inside it
+disappears on reboot, and a missing mount source would block startup.
 
 ### Cache isolation
 
@@ -214,12 +214,8 @@ that moment may need a manual rerun.
 
 ## Verification
 
-Measure these with the spike before building the affected part:
-
-1. How long an assigned job can wait for a runner before GitHub requeues it, and
-   what happens after the third time. If waiting jobs can fail, a pool must
-   report fewer free slots, at the cost of slower bursts.
-2. That canceling a poll and reporting lower capacity stops new assignments.
+The spike measured assignment timeouts and capacity changes before the affected
+part was built. The results are in the implementation plan.
 
 Automated tests cover capacity sharing, reconciliation after a restart, stale
 statistics, container specifications, and cache pool selection. They use fake

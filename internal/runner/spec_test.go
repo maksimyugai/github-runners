@@ -1,0 +1,87 @@
+package runner
+
+import (
+	"net/netip"
+	"slices"
+	"testing"
+)
+
+func baseSpec() Spec {
+	return Spec{Name: "shared-runner-example-bot-42", Image: "base:1", Repo: "iumalabs/example-bot", Tier: "general", JITConfig: "blob", Private: true}
+}
+
+func TestOptionsGeneral(t *testing.T) {
+	o := options(baseSpec())
+	if o.Name != "shared-runner-example-bot-42" || o.Config.Image != "base:1" {
+		t.Errorf("name, image = %q, %q", o.Name, o.Config.Image)
+	}
+	if !slices.Equal(o.Config.Env, []string{"JIT_CONFIG=blob"}) {
+		t.Errorf("env = %v", o.Config.Env)
+	}
+	want := []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")}
+	if !slices.Equal(o.HostConfig.DNS, want) {
+		t.Errorf("dns = %v", o.HostConfig.DNS)
+	}
+	if o.HostConfig.AutoRemove {
+		t.Error("AutoRemove would hide the exit code")
+	}
+	for k, v := range map[string]string{labelManagedBy: managedBy, labelRepo: "iumalabs/example-bot", labelTier: "general"} {
+		if o.Config.Labels[k] != v {
+			t.Errorf("label %s = %q, want %q", k, o.Config.Labels[k], v)
+		}
+	}
+}
+
+func TestOptionsCachePools(t *testing.T) {
+	for _, tt := range []struct {
+		private bool
+		suffix  string
+	}{{true, ""}, {false, "-public"}} {
+		s := baseSpec()
+		s.Private = tt.private
+		want := []string{
+			"deno-cache" + tt.suffix + ":/home/runner/.cache/deno",
+			"npm-cache" + tt.suffix + ":/home/runner/.npm",
+			"playwright-cache" + tt.suffix + ":/home/runner/.cache/ms-playwright",
+			"toolcache-cache" + tt.suffix + ":/opt/hostedtoolcache",
+		}
+		if got := options(s).HostConfig.Binds; !slices.Equal(got, want) {
+			t.Errorf("private=%v: binds = %v, want %v", tt.private, got, want)
+		}
+	}
+}
+
+func TestOptionsSocket(t *testing.T) {
+	const socket, work = "/run/user/1000/podman/podman.sock", "/tmp/github-runners-work/x"
+	s := baseSpec()
+	s.SocketPath, s.SocketGID, s.WorkDir = socket, "988", work
+	o := options(s)
+	// Source and target must match: the host engine resolves the paths that
+	// jobs pass to it, so a container-only path would not exist there.
+	for _, bind := range []string{socket + ":" + socket, work + ":" + work} {
+		if !slices.Contains(o.HostConfig.Binds, bind) {
+			t.Errorf("binds = %v, want %q", o.HostConfig.Binds, bind)
+		}
+	}
+	for _, env := range []string{"DOCKER_HOST=unix://" + socket, "HOST_WORK_DIR=" + work} {
+		if !slices.Contains(o.Config.Env, env) {
+			t.Errorf("env lacks %q", env)
+		}
+	}
+	if !slices.Equal(o.HostConfig.GroupAdd, []string{"988"}) {
+		t.Errorf("groups = %v", o.HostConfig.GroupAdd)
+	}
+	s.SocketGID = ""
+	if got := options(s).HostConfig.GroupAdd; len(got) != 0 {
+		t.Errorf("groups without a known gid = %v", got)
+	}
+}
+
+func TestOptionsIgnoresSocketSettingsWithoutSocket(t *testing.T) {
+	s := baseSpec()
+	s.SocketGID, s.WorkDir = "988", "/tmp/github-runners-work/x"
+	o := options(s)
+	if len(o.HostConfig.Binds) != 4 || len(o.HostConfig.GroupAdd) != 0 || len(o.Config.Env) != 1 {
+		t.Errorf("socket settings leaked: %v %v", o.HostConfig.Binds, o.HostConfig.GroupAdd)
+	}
+}

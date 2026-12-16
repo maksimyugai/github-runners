@@ -17,6 +17,11 @@ on:
     paths:
       - "docker/**"
       - "deploy/orchestrator.Dockerfile"
+      - "deploy/orchestrator-go.Dockerfile"
+      - "cmd/**"
+      - "internal/**"
+      - "go.mod"
+      - "go.sum"
       - "src/**"
       - "deno.json"
       - "deno.lock"
@@ -51,6 +56,15 @@ jobs:
           if [ -n "${{ inputs.version }}" ]; then
             docker tag "${IMAGE_PREFIX}-orchestrator:latest" "${IMAGE_PREFIX}-orchestrator:${{ inputs.version }}"
             docker push "${IMAGE_PREFIX}-orchestrator:${{ inputs.version }}"
+          fi
+
+      - name: Build and push the Go orchestrator
+        run: |
+          docker build -t "${IMAGE_PREFIX}-orchestrator-go:latest" -f deploy/orchestrator-go.Dockerfile .
+          docker push "${IMAGE_PREFIX}-orchestrator-go:latest"
+          if [ -n "${{ inputs.version }}" ]; then
+            docker tag "${IMAGE_PREFIX}-orchestrator-go:latest" "${IMAGE_PREFIX}-orchestrator-go:${{ inputs.version }}"
+            docker push "${IMAGE_PREFIX}-orchestrator-go:${{ inputs.version }}"
           fi
 
       # runner-docker's Dockerfile builds FROM runner-base:latest as a local

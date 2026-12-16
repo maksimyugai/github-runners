@@ -299,6 +299,47 @@ the private one.
 4. Add `runs-on: [self-hosted, deploy]` to the D1-migration/deploy jobs
    (example-game, example-pdf, example-api, example-site) last, one repo at a time.
 
+## Move a repository to scale sets
+
+The Go orchestrator polls GitHub instead of receiving webhooks, so its queue
+survives a restart. During the migration it runs next to the webhook
+orchestrator, and each repository belongs to exactly one of them.
+
+**First time only:**
+
+1. Copy `orchestrator.env` to `orchestrator-go.env` in `deploy/`, then
+   `chmod 600` it.
+2. The two services do not share limits. Split the slots between the files so
+   that `MAX_CONCURRENT_TOTAL` and each `TIER_*` value add up to what the host
+   can run. Shift slots as repositories move.
+
+**For each repository**, while it has no queued or running jobs:
+
+1. In `orchestrator.env`, add it to `SKIP_REPOS`, then recreate the webhook
+   orchestrator: `podman-compose -p github-runners -f docker-compose.yml up -d
+   --force-recreate orchestrator`.
+2. In `orchestrator-go.env`, add `"tiers"` to its entry in `GITHUB_REPOS`,
+   listing the tiers its workflows use. Entries without `tiers` are ignored.
+3. Start or recreate the Go orchestrator: `podman-compose -p
+   github-runners-scaleset -f docker-compose.scaleset.yml up -d
+   --force-recreate`.
+4. Run a workflow and check `podman logs github-runners-orchestrator-go` for
+   `runner started` and `job completed`.
+
+**To move a repository back:** remove its `tiers` and recreate the Go
+orchestrator. Delete its scale sets with `podman exec
+github-runners-orchestrator-go /orchestrator delete-scale-sets owner/repo`.
+Then remove it from `SKIP_REPOS` and recreate the webhook orchestrator. Rerun
+any job that was queued at that moment.
+
+`scripts/update-runner-version.sh` updates only `orchestrator.env`. After
+running it, copy the two `IMAGE_RUNNER_*` values to `orchestrator-go.env` and
+recreate the Go orchestrator. Its running jobs are not interrupted.
+
+**`another session is still open` in the log** is normal after a crash or
+`podman kill`. GitHub drops the old session after about a minute. If it
+continues for longer, a second orchestrator is serving the same repository.
+
 ## Troubleshooting
 
 - **Webhook returns 401**: `WEBHOOK_SECRET` mismatch between the GitHub App
