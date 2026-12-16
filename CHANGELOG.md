@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/maksimyugai/github-runners/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### Features
+
+* cache system packages and tools for runner jobs ([#10](https://github.com/maksimyugai/github-runners/issues/10)) ([9883c4f](https://github.com/maksimyugai/github-runners/commit/9883c4f29ba1d9fc3bc4d8b6002b7bf93866dbc5))
+
 ## [0.2.0](https://github.com/maksimyugai/github-runners/compare/v0.1.1...v0.2.0) (2026-12-14)
 
 
