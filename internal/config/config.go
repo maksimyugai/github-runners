@@ -106,9 +106,6 @@ func Load(getenv func(string) string) (Config, error) {
 	decode("GITHUB_REPOS", &repos)
 	seen := map[string]bool{}
 	for _, r := range repos {
-		if len(r.Tiers) == 0 {
-			continue // Still served by the webhook orchestrator.
-		}
 		repo := Repo{
 			Owner: r.Owner, Name: r.Repo, Tiers: r.Tiers,
 			InstallationID: cfg.Installations[strings.ToLower(r.Owner)],
@@ -121,6 +118,9 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		if repo.InstallationID == 0 {
 			errs = append(errs, fmt.Errorf("GITHUB_REPOS: %s: no installation for this owner in GITHUB_INSTALLATIONS", name))
+		}
+		if len(r.Tiers) == 0 {
+			errs = append(errs, fmt.Errorf("GITHUB_REPOS: %s: no tiers", name))
 		}
 		for i, tier := range r.Tiers {
 			if _, ok := cfg.Tiers[tier]; !ok {

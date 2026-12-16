@@ -15,7 +15,7 @@ MAX_AGE_DAYS="${MAX_AGE_DAYS:-14}"
 # Picks the real binary, not a shell alias — cron runs this non-interactively,
 # so a `docker=podman` alias set up in an interactive shell's rc file is
 # invisible here and would otherwise fail with "command not found". Podman is
-# checked first (matches src/container-runtime.ts's default preference); set
+# checked first; set
 # CONTAINER_ENGINE explicitly to skip detection.
 if [[ -z "${CONTAINER_ENGINE:-}" ]]; then
   if command -v podman >/dev/null 2>&1; then

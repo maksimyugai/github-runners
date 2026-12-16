@@ -1,5 +1,5 @@
 # Publishes the images this service needs to GHCR, so another machine can run
-# deploy/docker-compose.yml without building anything — see deploy/RUNBOOK.md.
+# deploy/docker-compose.scaleset.yml without building anything — see deploy/RUNBOOK.md.
 #
 #   push to main       -> :edge, unreleased code for testing
 #   run on a vX.Y.Z tag -> :vX.Y.Z, and :latest if it is the newest release
@@ -8,7 +8,7 @@
 # image always contains exactly the code of its release.
 #
 # Runs on our own docker tier. The builds therefore also land in the host's
-# image store, which is why the Compose files pin a version: a build must not
+# image store, which is why the Compose file pins a version: a build must not
 # change what the next container recreation starts.
 name: Publish images
 
@@ -22,9 +22,6 @@ on:
       - "internal/**"
       - "go.mod"
       - "go.sum"
-      - "src/**"
-      - "deno.json"
-      - "deno.lock"
       - ".github/workflows/publish-images.yml"
   workflow_dispatch:
 
@@ -80,7 +77,6 @@ jobs:
       # tag, so that an edge and a release build cannot mix their layers.
       - name: Build
         run: |
-          docker build -t "${IMAGE_PREFIX}-orchestrator:${TAG}" -f deploy/orchestrator.Dockerfile .
           docker build -t "${IMAGE_PREFIX}-orchestrator-go:${TAG}" -f deploy/orchestrator-go.Dockerfile .
           docker build -t "${IMAGE_PREFIX}-runner-base:${TAG}" docker/runner-base
           docker build -t "${IMAGE_PREFIX}-runner-docker:${TAG}" \
@@ -90,7 +86,7 @@ jobs:
       - name: Push
         run: |
           for tag in "${TAG}" ${ALSO}; do
-            for image in orchestrator orchestrator-go runner-base runner-docker; do
+            for image in orchestrator-go runner-base runner-docker; do
               if [ "${tag}" != "${TAG}" ]; then
                 docker tag "${IMAGE_PREFIX}-${image}:${TAG}" "${IMAGE_PREFIX}-${image}:${tag}"
               fi

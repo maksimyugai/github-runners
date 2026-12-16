@@ -20,13 +20,3 @@ jobs:
       - run: go vet ./...
       # Without -race, which needs a C compiler that the runner image lacks.
       - run: go test ./...
-
-  deno:
-    runs-on: [self-hosted, general]
-    steps:
-      - uses: actions/checkout@v5
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: 2.9.3
-      - run: deno lint
-      - run: deno test -A

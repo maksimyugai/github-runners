@@ -2,8 +2,9 @@
 .worktrees/
 
 # Operator-created secrets (see deploy/RUNBOOK.md) — never commit these.
-deploy/orchestrator.env
 deploy/orchestrator-go.env
+# Left over from the removed webhook service; they still hold secrets.
 deploy/cloudflared.env
+deploy/orchestrator.env
 # Operator-created, host-specific (not secret) — see deploy/RUNBOOK.md.
 deploy/.env

@@ -20,8 +20,7 @@ sudo chown -R runner:runner \
   /home/runner/.cache/ms-playwright \
   /opt/hostedtoolcache
 
-# HOST_WORK_DIR (docker tier only — see src/docker-run.ts's hostWorkDir doc
-# comment) is bind-mounted from the host at an identical path, so it needs
+# HOST_WORK_DIR (docker tier only — see internal/runner/spec.go) is bind-mounted from the host at an identical path, so it needs
 # the same ownership fix as the cache volumes above.
 if [[ -n "${HOST_WORK_DIR:-}" ]]; then
   sudo chown -R runner:runner "${HOST_WORK_DIR}"

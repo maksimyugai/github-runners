@@ -51,24 +51,13 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-func TestLoadSkipsReposWithoutTiers(t *testing.T) {
-	env := validEnv()
-	env["GITHUB_REPOS"] = `[{"owner":"iumalabs","repo":"example-web"},{"owner":"iumalabs","repo":"example-bot","tiers":["general"]}]`
-	got, err := load(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Repos) != 1 || got.Repos[0].Name != "example-bot" {
-		t.Errorf("repos = %+v", got.Repos)
-	}
-}
-
 func TestLoadErrors(t *testing.T) {
 	for _, tt := range []struct{ name, key, value, want string }{
 		{"missing app id", "GITHUB_APP_ID", "", "GITHUB_APP_ID"},
 		{"invalid JSON", "GITHUB_REPOS", "{", "GITHUB_REPOS"},
 		{"zero limit", "TIER_DEPLOY_MAX_CONCURRENT", "0", "TIER_DEPLOY_MAX_CONCURRENT"},
 		{"text limit", "MAX_CONCURRENT_TOTAL", "abc", "MAX_CONCURRENT_TOTAL"},
+		{"no tiers", "GITHUB_REPOS", `[{"owner":"iumalabs","repo":"x"}]`, "iumalabs/x: no tiers"},
 		{"unknown tier", "GITHUB_REPOS", `[{"owner":"iumalabs","repo":"x","tiers":["gpu"]}]`, `iumalabs/x: unknown tier "gpu"`},
 		{"duplicate tier", "GITHUB_REPOS", `[{"owner":"iumalabs","repo":"x","tiers":["deploy","deploy"]}]`, `iumalabs/x: duplicate tier "deploy"`},
 		{"no installation", "GITHUB_REPOS", `[{"owner":"other","repo":"x","tiers":["general"]}]`, "other/x: no installation"},

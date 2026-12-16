@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version_file="$repo_dir/docker/runner-base/runner-version.txt"
-orchestrator_env="$repo_dir/deploy/orchestrator.env"
+orchestrator_env="$repo_dir/deploy/orchestrator-go.env"
 
 if [[ "${1:-}" == --help || $# -gt 1 ]]; then
   echo "Usage: $0 [VERSION]"
@@ -33,7 +33,7 @@ compose=(podman compose)
 if command -v podman-compose >/dev/null 2>&1; then
   compose=(podman-compose)
 fi
-compose+=(-p github-runners -f "$repo_dir/deploy/docker-compose.yml")
+compose+=(-p github-runners-scaleset -f "$repo_dir/deploy/docker-compose.scaleset.yml")
 
 temp_dir="$(mktemp -d "$repo_dir/.runner-update.XXXXXX")"
 trap 'rm -rf -- "$temp_dir"' EXIT
@@ -55,15 +55,7 @@ for image in "$base_image" "$docker_image"; do
   fi
 done
 
-active_runners="$(podman ps --filter 'name=^shared-runner-' --format '{{.Names}}')"
-if [[ -n "$active_runners" ]]; then
-  echo "Waiting for active runners to finish before recreating the orchestrator."
-  while [[ -n "$active_runners" ]]; do
-    sleep 5
-    active_runners="$(podman ps --filter 'name=^shared-runner-' --format '{{.Names}}')"
-  done
-fi
-
+# Running jobs keep their containers, so there is no need to wait for them.
 cp -p "$orchestrator_env" "$temp_dir/orchestrator.env.previous"
 cp -p "$orchestrator_env" "$temp_dir/orchestrator.env"
 awk -v base="$base_image" -v docker="$docker_image" '
@@ -76,11 +68,11 @@ awk -v base="$base_image" -v docker="$docker_image" '
 ' "$orchestrator_env" > "$temp_dir/orchestrator.env"
 mv "$temp_dir/orchestrator.env" "$orchestrator_env"
 
-if ! "${compose[@]}" up -d --no-build --force-recreate orchestrator ||
-  [[ "$(podman inspect --format '{{.State.Running}}' github-runners-orchestrator)" != true ]]; then
+if ! "${compose[@]}" up -d --no-build --force-recreate orchestrator-go ||
+  [[ "$(podman inspect --format '{{.State.Running}}' github-runners-orchestrator-go)" != true ]]; then
   echo "The orchestrator failed to start. Restoring its previous image references." >&2
   mv "$temp_dir/orchestrator.env.previous" "$orchestrator_env"
-  "${compose[@]}" up -d --no-build --force-recreate orchestrator
+  "${compose[@]}" up -d --no-build --force-recreate orchestrator-go
   exit 1
 fi
 

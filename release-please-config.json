@@ -4,7 +4,6 @@
   "packages": {
     ".": {
       "extra-files": [
-        { "type": "generic", "path": "deploy/docker-compose.yml" },
         { "type": "generic", "path": "deploy/docker-compose.scaleset.yml" }
       ]
     }

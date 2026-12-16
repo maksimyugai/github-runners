@@ -54,7 +54,7 @@ func run(ctx context.Context, args []string) error {
 
 func serve(ctx context.Context, cfg config.Config) error {
 	if len(cfg.Repos) == 0 {
-		return errors.New(`no entry in GITHUB_REPOS has "tiers"`)
+		return errors.New("GITHUB_REPOS is empty")
 	}
 	visibility, err := github.NewVisibility(cfg.AppID, cfg.PrivateKey)
 	if err != nil {

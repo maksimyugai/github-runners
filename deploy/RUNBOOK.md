@@ -66,12 +66,10 @@ This exists because a repo that becomes public can receive fork-PR-triggered
 jobs even behind org-level manual approval, and a shared cache is a natural
 cross-repo poisoning vector — a malicious cache entry planted by a public-repo
 job would otherwise be picked up by a private-repo build sharing the same
-volume. The orchestrator selects the pool via `src/webhook.ts`'s
-`isPrivateRepo()`, which trusts only an explicit `repository.private === true`
-from GitHub (webhook payload, or the backstop poller's own
-`GET /repos/{owner}/{repo}` lookup) — anything else, including a failed lookup,
-defaults to the public/isolated pool. Both pools are pruned the same way by
-`scripts/prune-caches.sh`.
+volume. The orchestrator looks up the repository's visibility on GitHub
+(`internal/github/visibility.go`) and uses the private pool only for an explicit
+`private: true`. Anything else, including a failed lookup, gets the public pool.
+Both pools are pruned the same way by `scripts/prune-caches.sh`.
 
 No action is needed to opt a repo in or out — visibility is read live from
 GitHub on every job. If a repo flips from private to public, its next job simply
@@ -85,7 +83,7 @@ the private one.
      narrower permission for self-hosted runner management — the
      `generate-jitconfig` endpoint is bundled under Administration along with
      repo settings/deletion/collaborators; there's no way to scope it more
-     tightly. Mitigate by installing the App only on the six repos below, never
+     tightly. Mitigate by installing the App only on the repos it serves, never
      on "all repositories"), **Actions: Read-only**.
    - Leave "Identifying and authorizing users" (Redirect URI, "Request user
      authorization (OAuth) during installation", "Enable Device Flow") and
@@ -93,19 +91,17 @@ the private one.
      itself (JWT + installation tokens), so none of that OAuth machinery
      applies. The auto-generated Client ID/Client secret are likewise unused —
      ignore them.
-   - Subscribe to webhook event: **Workflow job**.
-   - Webhook URL: `https://runner-webhook.<your-domain>/webhook` (matches the
-     cloudflared ingress hostname below).
-   - Generate a webhook secret; save it as `WEBHOOK_SECRET`.
+   - Webhook: clear **Active**. The orchestrator polls GitHub, so it needs no
+     inbound address.
    - Generate a private key (PEM); download it, then flatten it to a single line
-     with literal `\n` in place of real newlines (`orchestrator.env` doesn't
+     with literal `\n` in place of real newlines (`orchestrator-go.env` doesn't
      reliably support real multi-line values) and save that as
      `GITHUB_APP_PRIVATE_KEY`:
      ```bash
      sed -z 's/\n/\\n/g' downloaded-key.pem
      ```
      paste the single-line output as the value. (If you keep secrets in pass-cli
-     instead of pasting by hand, see the note at the end of step 4 —
+     instead of pasting by hand, see the note at the end of step 3 —
      `deploy/fetch-secrets.sh` does this flattening for you.)
    - Note the App ID; save as `GITHUB_APP_ID`.
    - **"Where can this GitHub App be installed?": Any account** — not "Only on
@@ -115,106 +111,43 @@ the private one.
      Install App picker, which is confusing to hit after the fact (the org just
      silently doesn't show up as an install target).
 2. Install the App:
-   - On the `iumalabs` org, selecting: example-web, example-bot, example-site,
-     example-api. Note the installation ID from the URL after installing (or
-     `gh api /orgs/iumalabs/installation`).
-   - On the personal `maksimyugai` account, selecting: example-game,
-     example-pdf. Note that installation ID too.
-   - Fill both into `GITHUB_INSTALLATIONS` in `orchestrator.env`.
-3. Create the Cloudflare Tunnel entirely in the dashboard — no local
-   `cloudflared` CLI, login, or credentials file needed, so this containerized
-   tunnel stays fully isolated from any `cloudflared` you already have installed
-   locally:
-   - **Zero Trust dashboard** → Networks → Tunnels → **Create a tunnel** →
-     connector type **Cloudflared** → name it (e.g. `shared-runner`).
-   - The setup screen shows a connector command containing a long token string
-     (`cloudflared ... --token eyJ...`) — copy just the token value and save it
-     as `TUNNEL_TOKEN` **in `cloudflared.env`, not `orchestrator.env`** (see
-     step 4 — the two are deliberately separate files so the cloudflared
-     container never sees the GitHub App private key or webhook secret, and the
-     orchestrator never sees the tunnel token). The containerized `cloudflared`
-     reads it from its own process environment automatically (no `--token` flag
-     or config file needed on our side).
-   - On the same tunnel's **Public Hostname** tab, add: hostname
-     `runner-webhook.<your-domain>` (a single-level subdomain — see the note
-     below before nesting one), service type **HTTP**, URL `orchestrator:8787`
-     (the orchestrator container's compose-internal DNS name — do not use
-     `localhost` here, that would resolve inside the cloudflared container
-     itself, not the orchestrator's).
-   - **Keep the subdomain to a single level** (`foo.example.com`, not
-     `foo.bar.example.com`). Cloudflare's free Universal SSL only auto-covers
-     the zone apex and one level of wildcard (`example.com` and `*.example.com`)
-     — a second-level subdomain has no matching certificate by default and every
-     request fails at the edge with a TLS handshake error
-     (`SSL routines::sslv3 alert handshake failure`) before it ever reaches the
-     tunnel or the orchestrator; reproduced live during initial setup. Fixable
-     with Cloudflare's paid Advanced Certificate Manager if you need the nested
-     form, but a single-level subdomain avoids the issue entirely for free.
-4. Copy `orchestrator.env.example` to `orchestrator.env` and fill in every value
-   from steps 1–2. Separately, copy `cloudflared.env.example` to
-   `cloudflared.env` and fill in `TUNNEL_TOKEN` from step 3. These stay two
-   separate files on purpose (least privilege — see step 3's note); don't merge
-   them.
+   - On the `iumalabs` org and on the personal `maksimyugai` account, selecting
+     only the repositories to serve. Note each installation ID from the URL after
+     installing (or `gh api /orgs/iumalabs/installation`).
+3. Copy `orchestrator-go.env.example` to `orchestrator-go.env`, `chmod 600` it,
+   and fill in the values from steps 1–2, the repositories with their tiers, and
+   the limits.
 
-   **If you keep values in pass-cli instead of pasting them by hand:** fill in
-   only the remaining fields in `orchestrator.env` (`GITHUB_INSTALLATIONS`,
-   `GITHUB_REPOS`, tier/concurrency settings, image tags — leave
-   `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, and
-   `cloudflared.env`'s `TUNNEL_TOKEN` blank; both files still need to exist,
-   copied from their `.example`s, before running the script below), edit the
-   four `pass://...` paths at the top of `deploy/fetch-secrets.sh` to match your
-   vault layout, then run:
-   ```bash
-   chmod +x deploy/fetch-secrets.sh
-   ./deploy/fetch-secrets.sh
-   ```
-   This fetches the App ID, private key (flattening it the same way the manual
-   step above describes), and webhook secret into `orchestrator.env`, and the
-   tunnel token into `cloudflared.env` — without disturbing the other fields you
-   already filled in. Re-run it any time a value rotates in pass-cli.
-5. Point the stack at your real container engine — Docker and rootless Podman
-   both work, but this needs setting explicitly:
-   - Copy `deploy/.env.example` to `deploy/.env`.
-   - **Real Docker:** leave `HOST_DOCKER_SOCKET_PATH` at its default
-     (`/var/run/docker.sock`) in both `deploy/.env` and `orchestrator.env`.
-     `CONTAINER_RUNTIME` in `orchestrator.env` can stay unset — auto-detection
-     tries `podman` first, then `docker`, and will find `docker` here.
-   - **Rootless Podman (this project's primary dev target):** find the user
-     socket path (`systemctl --user status podman.socket`, or
-     `podman info --format '{{.Host.RemoteSocket.Path}}'` — typically
-     `/run/user/<uid>/podman/podman.sock`) and set `HOST_DOCKER_SOCKET_PATH` to
-     it in **both** `deploy/.env` (so Compose mounts the right socket into the
-     orchestrator container) **and** `orchestrator.env` (so the orchestrator's
-     own Deno process mounts the right socket into spawned `docker`-tier runner
-     containers — these are two separate substitution mechanisms, see the
-     comments in each file, and both need the same value). Auto-detection
-     already prefers `podman`, so `CONTAINER_RUNTIME` can stay unset unless you
-     want to force one explicitly.
-   - Either way, `command -v podman`/`command -v docker` is what's actually
-     probed (`src/container-runtime.ts`) — a `docker=podman` shell alias in your
-     interactive shell's rc file does **not** count, since `Deno.Command` execs
-     a binary directly via PATH and never goes through a shell. If `docker` is
-     only ever an alias on your host (as on this laptop), leave
-     `CONTAINER_RUNTIME` unset and let detection find the real `podman` binary
-     instead.
-6. **Use the published images.** The `Publish images` workflow publishes the
-   orchestrators, `runner-base`, and `runner-docker` to GHCR. Each release gets
+   **If you keep secrets in pass-cli:** leave `GITHUB_APP_ID` and
+   `GITHUB_APP_PRIVATE_KEY` blank, edit the `pass://...` paths at the top of
+   `deploy/fetch-secrets.sh` to match your vault, and run the script. Run it
+   again whenever a value rotates.
+4. Point the stack at your container engine. Copy `deploy/.env.example` to
+   `deploy/.env` and set `HOST_DOCKER_SOCKET_PATH` to the same value there (for
+   the orchestrator's own mount) and in `orchestrator-go.env` (for `docker` tier
+   runners):
+   - **Real Docker:** `/var/run/docker.sock`, the default.
+   - **Rootless Podman (this project's primary target):** the user socket,
+     typically `/run/user/<uid>/podman/podman.sock`. Find it with
+     `podman info --format '{{.Host.RemoteSocket.Path}}'`.
+5. **Use the published images.** The `Publish images` workflow publishes the
+   orchestrator, `runner-base`, and `runner-docker` to GHCR. Each release gets
    `vX.Y.Z` and moves `latest`. Pushes to `main` only move `edge`, which is
-   unreleased code for testing. The Compose files pin the orchestrator to the
-   newest release, and `orchestrator.env.example` uses `latest` for the runners. To deploy from
-   another machine, copy the Compose file and the environment file templates,
-   fill in the secrets, and run `docker compose up -d`.
+   unreleased code for testing. The Compose file pins the orchestrator to the
+   newest release, and `orchestrator-go.env.example` uses `latest` for the
+   runners. To deploy from another machine, copy the Compose file and the
+   environment file templates, and fill in the secrets.
 
    **Update the Actions Runner version** on the Podman host with
    `./scripts/update-runner-version.sh 2.339.0`. The script builds and verifies
-   both images, waits for active runners to exit, and recreates `orchestrator`
-   with the new local image tags. It saves the version in
+   both images and recreates the orchestrator with the new local image tags.
+   Running jobs are not interrupted. It saves the version in
    `docker/runner-base/runner-version.txt`. Running the script without a version
    uses that file. A change to the version file reaches the published images with
    the next release.
 
    **Update the orchestrator** after merging a release PR and waiting for its
-   `Publish images` run: `git pull`, then run the `up` command from step 7. To go
+   `Publish images` run: `git pull`, then run the `up` command from step 6. To go
    back, set `ORCHESTRATOR_TAG=vX.Y.Z` in `deploy/.env` and run it again.
 
    **Refresh preinstalled system packages.** `runner-base` includes the apt
@@ -224,25 +157,15 @@ the private one.
    `podman build --no-cache docker/runner-base`, then
    `./scripts/update-runner-version.sh`, which reuses the fresh layers.
 
-   **If you're testing a local change to `docker/` or
-   `deploy/
-   orchestrator.Dockerfile` before it's published:** build locally
-   as before (`docker build -t runner-base:latest docker/runner-base`, then
-   `docker build -t runner-docker:latest docker/runner-docker`, substituting
-   `podman build` if that's your real binary) and point `IMAGE_RUNNER_BASE`/
-   `IMAGE_RUNNER_DOCKER` in `orchestrator.env` at those local tags instead of
-   the `ghcr.io/...` ones; for the orchestrator itself,
-   `docker compose
-   build` (or `podman-compose build`) picks up
-   `deploy/docker-compose.yml`'s `build:` block and uses that instead of
-   pulling.
-7. `docker compose -f deploy/docker-compose.yml up -d` (or
-   `podman-compose -f
-   deploy/docker-compose.yml up -d` /
-   `podman compose -f
-   deploy/docker-compose.yml up -d`, depending on what's
-   installed — the compose file format is identical either way).
-8. **Make the stack survive a reboot** (only needed for rootless Podman — real
+   **Test a local change before it is published:** build the runner images with
+   `podman build` and point `IMAGE_RUNNER_BASE` and `IMAGE_RUNNER_DOCKER` in
+   `orchestrator-go.env` at the local tags. For the orchestrator, add `--build`
+   to the `up` command.
+6. Start or recreate the orchestrator, from `deploy/`:
+   ```bash
+   podman-compose -p github-runners-scaleset -f docker-compose.scaleset.yml up -d --force-recreate
+   ```
+7. **Make the stack survive a reboot** (only needed for rootless Podman — real
    Docker's system-wide `dockerd` already restarts `--restart` containers on
    boot on its own):
    - `loginctl enable-linger $(whoami)` — without this, rootless Podman's entire
@@ -262,10 +185,9 @@ the private one.
      container is left in `Created` status — never running, and
      `podman-restart.service` won't retry it. Confirmed live: this is
      exactly what happened after a reboot with `podman.socket` left at its
-     default `disabled` state, while `cloudflared` (no socket dependency)
-     started fine. Fix if it's already happened: `systemctl --user enable
-     --now podman.socket && podman start github-runners-orchestrator`.
-   - This is why `docker-compose.yml` uses `restart: always`, not the more
+     default `disabled` state. Fix if it's already happened: `systemctl --user enable
+     --now podman.socket && podman start github-runners-orchestrator-go`.
+   - This is why `docker-compose.scaleset.yml` uses `restart: always`, not the more
      conservative `unless-stopped`: Podman's built-in `podman-restart.service`
      filters strictly on `--filter restart-policy=always` — verified live that
      `unless-stopped` containers are silently invisible to that filter and never
@@ -273,7 +195,7 @@ the private one.
      The tradeoff: an explicit `podman stop` won't "stick" across a later
      session restart the way `unless-stopped` would — acceptable here since this
      stack is meant to run continuously.
-9. Symlink the real rootless Podman socket to the conventional Docker path —
+8. Symlink the real rootless Podman socket to the conventional Docker path —
    several tools beyond this service assume `/var/run/docker.sock` by default,
    and it's a prerequisite for a job step's own `docker run` under the `docker`
    tier. See the Troubleshooting entry below ("A GitHub Actions container job
@@ -282,7 +204,7 @@ the private one.
    `container: image: ...` jobs work — see the next Troubleshooting entry for
    why that YAML feature specifically isn't supported on this infra even with
    the symlink in place.
-10. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
+9. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
     crontab — `prune-caches.sh` does its own podman/docker detection the same
     way (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE`
     setting is needed unless you want to force one. (The `VAR=value` must come
@@ -290,56 +212,22 @@ the private one.
     crontab-wide assignment line, not part of a job.) Cron itself runs
     independently of any login session, so it doesn't need the linger fix above.
 
-## Rollout order (spec §7)
+## Serve another repository
 
-1. Add `runs-on: [self-hosted, general]` to **example-bot**'s `ci.yml` only — it
-   has no deploy/migrate jobs in Actions at all, so this is the
-   lowest-blast-radius first test. Push a PR, confirm the job picks up a
-   self-hosted runner and completes.
-2. Repeat for the remaining five repos' `general`-tier CI jobs once example-bot's
-   has run cleanly for a few PRs.
-3. Add `runs-on: [self-hosted, docker]` to example-web's `gitleaks` job. Confirm
-   `docker run` inside the job succeeds (proves the socket mount works) before
-   touching example-pdf's heavier `sast` container job.
-4. Add `runs-on: [self-hosted, deploy]` to the D1-migration/deploy jobs
-   (example-game, example-pdf, example-api, example-site) last, one repo at a time.
-
-## Move a repository to scale sets
-
-The Go orchestrator polls GitHub instead of receiving webhooks, so its queue
-survives a restart. During the migration it runs next to the webhook
-orchestrator, and each repository belongs to exactly one of them.
-
-**First time only:**
-
-1. Copy `orchestrator.env` to `orchestrator-go.env` in `deploy/`, then
-   `chmod 600` it.
-2. The two services do not share limits. Split the slots between the files so
-   that `MAX_CONCURRENT_TOTAL` and each `TIER_*` value add up to what the host
-   can run. Shift slots as repositories move.
-
-**For each repository**, while it has no queued or running jobs:
-
-1. In `orchestrator.env`, add it to `SKIP_REPOS`, then recreate the webhook
-   orchestrator: `podman-compose -p github-runners -f docker-compose.yml up -d
-   --force-recreate orchestrator`.
-2. In `orchestrator-go.env`, add `"tiers"` to its entry in `GITHUB_REPOS`,
-   listing the tiers its workflows use. Entries without `tiers` are ignored.
-3. Start or recreate the Go orchestrator: `podman-compose -p
-   github-runners-scaleset -f docker-compose.scaleset.yml up -d
-   --force-recreate`.
-4. Run a workflow and check `podman logs github-runners-orchestrator-go` for
+1. Install the GitHub App on it.
+2. Add it to `GITHUB_REPOS` in `orchestrator-go.env`. `tiers` lists the
+   `runs-on` labels its workflows use.
+3. Recreate the orchestrator with the command from step 6 above. Running jobs are
+   not interrupted.
+4. Change `runs-on` in its workflows. Public repositories need the fork-safe form
+   above. Start with CI, and move production deploys last.
+5. Run a workflow and check `podman logs github-runners-orchestrator-go` for
    `runner started` and `job completed`.
 
-**To move a repository back:** remove its `tiers` and recreate the Go
-orchestrator. Delete its scale sets with `podman exec
-github-runners-orchestrator-go /orchestrator delete-scale-sets owner/repo`.
-Then remove it from `SKIP_REPOS` and recreate the webhook orchestrator. Rerun
-any job that was queued at that moment.
-
-`scripts/update-runner-version.sh` updates only `orchestrator.env`. After
-running it, copy the two `IMAGE_RUNNER_*` values to `orchestrator-go.env` and
-recreate the Go orchestrator. Its running jobs are not interrupted.
+**To stop serving a repository,** change its `runs-on` back, remove it from
+`GITHUB_REPOS`, and recreate the orchestrator. Then delete its scale sets with
+`podman exec github-runners-orchestrator-go /orchestrator delete-scale-sets
+owner/repo`.
 
 **`another session is still open` in the log** is normal after a crash or
 `podman kill`. GitHub drops the old session after about a minute. If it
@@ -347,14 +235,9 @@ continues for longer, a second orchestrator is serving the same repository.
 
 ## Troubleshooting
 
-- **Webhook returns 401**: `WEBHOOK_SECRET` mismatch between the GitHub App
-  config and `orchestrator.env` — re-copy it from the App settings page.
-- **`generate-jitconfig` returns 404**: the App isn't installed on that repo's
-  owner, or `GITHUB_INSTALLATIONS` has the wrong `installationId`.
-- **Container exits immediately with "JIT_CONFIG env var is required"**: the
-  launcher failed before reaching `docker run` — check orchestrator logs for the
-  `generate-jitconfig failed` or `Failed to mint installation token` error that
-  precedes it.
+- **The log shows errors opening a session or finding a scale set**: check that
+  the App is installed on that repository and that `GITHUB_INSTALLATIONS` has the
+  right `installationId` for its owner.
 - **`docker` commands fail with "permission denied" for the `runner` user in the
   `docker` tier, even though the socket is mounted**: the container's internal
   `docker` group GID (baked into the `runner-docker` image at build time)
@@ -385,12 +268,11 @@ continues for longer, a second orchestrator is serving the same repository.
   resolved against the **host** filesystem — and a path like
   `/home/runner/actions-runner/_work/...` only exists inside the runner
   container, not on the host, so the host daemon fails trying to create a
-  mountpoint there. Fixed as of `src/docker-run.ts`'s `hostWorkDir` /
-  `src/jit-config.ts`'s `workFolder`: the `docker` tier's work folder is placed
+  mountpoint there. Fixed in `internal/runner/spec.go`: the `docker` tier's work folder is placed
   at an identical absolute path on both sides
   (`/tmp/github-runners-work/<runner-name>`, bind-mounted into the container at
-  that same path and set as the runner's own `_work` folder via
-  `generate-jitconfig`), so any `$PWD`-relative bind mount a job makes resolves
+  that same path and set as the runner's own `_work` folder through its JIT
+  config), so any `$PWD`-relative bind mount a job makes resolves
   to a real host path. `entrypoint.sh` chowns it (same ownership issue as the
   cache volumes) and removes it after the job exits, since — unlike the cache
   volumes — it's unique per job and would otherwise accumulate under `/tmp`
@@ -405,7 +287,7 @@ continues for longer, a second orchestrator is serving the same repository.
   `docker create -v /var/run/docker.sock:/var/run/docker.sock`. Unlike a job
   step's own `docker run`, this specific auto-injection is **hardcoded** to that
   literal path inside actions-runner itself — it does not consult `DOCKER_HOST`
-  or anything else we control, so `src/docker-run.ts`'s source==target socket
+  or anything else we control, so our source==target socket
   mount (which does fix plain `docker run` steps, e.g. example-web's gitleaks) does
   not reach this code path at all. Confirmed live: the generated `docker create`
   command was byte-identical before and after that fix. Under rootless Podman
@@ -539,11 +421,3 @@ continues for longer, a second orchestrator is serving the same repository.
   generous margin). If you still see a long-idle runner after this fix shipped,
   that's worth investigating rather than assuming — the timeout may need to be
   shorter, or something else is wrong.
-- **`cloudflared` container exits or the tunnel shows down in the dashboard**:
-  `TUNNEL_TOKEN` is missing, wrong, or the tunnel was deleted/recreated in the
-  dashboard (which invalidates the old token) — check
-  `docker compose logs cloudflared`.
-- **Tunnel is up but the webhook still doesn't arrive**: check the Public
-  Hostname's Service URL is `orchestrator:8787`, not `localhost:8787` —
-  `localhost` inside the `cloudflared` container refers to that container
-  itself, not the `orchestrator` service.
