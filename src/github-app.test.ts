@@ -45,6 +45,7 @@ const CONFIG: Config = {
   installations: [{ owner: "iumalabs", installationId: 111 }],
   tiers: [],
   maxConcurrentTotal: 1,
+  skipRepos: [],
   runnerGroupId: 1,
   cacheVolumes: { deno: "d", npm: "n", playwright: "p", toolcache: "t" },
   publicCacheVolumes: {

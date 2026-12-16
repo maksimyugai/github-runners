@@ -20,6 +20,10 @@ export interface Config {
   installations: InstallationConfig[];
   tiers: TierConfig[];
   maxConcurrentTotal: number;
+  // Lowercase "owner/repo" names this orchestrator must not launch runners
+  // for, because the Go scale set orchestrator already serves them. The App's
+  // webhooks still arrive for every repository it is installed on.
+  skipRepos: string[];
   runnerGroupId: number;
   cacheVolumes: {
     deno: string;
@@ -47,6 +51,17 @@ function required(
   const value = env[key];
   if (!value) throw new Error(`Missing required env var: ${key}`);
   return value;
+}
+
+function parseSkipRepos(value = ""): string[] {
+  const repos = value.split(",").map((r) => r.trim().toLowerCase())
+    .filter((r) => r !== "");
+  for (const repo of repos) {
+    if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
+      throw new Error(`SKIP_REPOS entry must be owner/repo, got: ${repo}`);
+    }
+  }
+  return repos;
 }
 
 export function loadConfig(env: Record<string, string | undefined>): Config {
@@ -94,6 +109,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     installations,
     tiers,
     maxConcurrentTotal: Number(required(env, "MAX_CONCURRENT_TOTAL")),
+    skipRepos: parseSkipRepos(env.SKIP_REPOS),
     runnerGroupId: 1,
     cacheVolumes: {
       deno: "deno-cache",

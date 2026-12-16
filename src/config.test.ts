@@ -55,3 +55,20 @@ Deno.test("loadConfig unescapes literal \\n sequences in the private key into re
     "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
   );
 });
+
+Deno.test("loadConfig parses SKIP_REPOS, defaulting to none", () => {
+  assertEquals(loadConfig(BASE_ENV).skipRepos, []);
+  assertEquals(
+    loadConfig({ ...BASE_ENV, SKIP_REPOS: " iumalabs/Example-bot, a/b ," })
+      .skipRepos,
+    ["iumalabs/example-bot", "a/b"],
+  );
+});
+
+Deno.test("loadConfig rejects a SKIP_REPOS entry without an owner", () => {
+  assertThrows(
+    () => loadConfig({ ...BASE_ENV, SKIP_REPOS: "example-bot" }),
+    Error,
+    "SKIP_REPOS",
+  );
+});

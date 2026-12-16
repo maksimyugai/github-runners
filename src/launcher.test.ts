@@ -11,6 +11,7 @@ const CONFIG: Config = {
   installations: [{ owner: "iumalabs", installationId: 111 }],
   tiers: [],
   maxConcurrentTotal: 2,
+  skipRepos: [],
   runnerGroupId: 1,
   cacheVolumes: {
     deno: "deno-cache",
@@ -275,4 +276,26 @@ Deno.test("per-tier concurrency cap queues a second launch until the first finis
   resolveFirst();
   await Promise.all([first, second]);
   assertEquals(order, ["first-start", "first-end", "second-start"]);
+});
+
+Deno.test("launch ignores a repository listed in skipRepos", async () => {
+  const repos: string[] = [];
+  const launcher = createLauncher(
+    { ...CONFIG, skipRepos: ["iumalabs/example-bot"] },
+    AUTH,
+    {
+      generateJitConfig: (_deps, _token, owner, repo) => {
+        repos.push(`${owner}/${repo}`);
+        return Promise.resolve("blob");
+      },
+      runDocker: () => Promise.resolve(0),
+    },
+  );
+  const skipped = event(1);
+  skipped.repository.owner.login = "IumaLabs";
+  await launcher.launch(skipped, GENERAL_TIER);
+  const kept = event(2);
+  kept.repository.name = "example-api";
+  await launcher.launch(kept, GENERAL_TIER);
+  assertEquals(repos, ["iumalabs/example-api"]);
 });

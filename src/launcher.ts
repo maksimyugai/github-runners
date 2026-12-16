@@ -67,6 +67,10 @@ export function createLauncher(
 
   return {
     async launch(event: WorkflowJobEvent, tier: TierConfig): Promise<void> {
+      const fullName =
+        `${event.repository.owner.login}/${event.repository.name}`
+          .toLowerCase();
+      if (config.skipRepos.includes(fullName)) return;
       const jobId = event.workflow_job.id;
       if (inFlight.has(jobId)) return;
       inFlight.add(jobId);
