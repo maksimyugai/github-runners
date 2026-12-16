@@ -27,6 +27,18 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
+# System libraries for headless Chromium, plus fonts-dejavu-core (needed by
+# example-pdf's PDF fixtures). The browser binary is cached in the shared
+# playwright-cache volume, but apt packages live in the container filesystem,
+# so without this every E2E job reinstalls them. A project's own
+# `playwright install --with-deps chromium` still runs and only fetches
+# packages that are missing or outdated. Projects may use other Playwright
+# versions: this pin only selects the package list.
+ARG PLAYWRIGHT_VERSION=1.62.1
+RUN npx -y "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* /root/.npm
+
 # Both runner images use the version pinned in this file.
 COPY runner-version.txt /tmp/runner-version.txt
 RUN RUNNER_VERSION=$(cat /tmp/runner-version.txt) \
@@ -50,6 +62,16 @@ RUN mkdir -p /home/runner/.cache/deno /home/runner/.npm /home/runner/.cache/ms-p
 # here. Outside /home/runner, so it needs its own chown.
 RUN mkdir -p /opt/hostedtoolcache \
     && chown -R runner:runner /opt/hostedtoolcache
+# Without this, actions/runner uses _work/_tool inside the ephemeral container,
+# so the toolcache volume stays empty and every job downloads Node and the
+# CodeQL bundle again.
+ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
+
+# `playwright install` deletes browsers it considers unused. It tracks users by
+# install path, and those paths vanish with each container, so jobs on
+# different Playwright versions would delete each other's browsers from the
+# shared volume. scripts/prune-caches.sh handles cleanup instead.
+ENV PLAYWRIGHT_SKIP_BROWSER_GC=1
 
 COPY entrypoint.sh /home/runner/actions-runner/entrypoint.sh
 RUN chmod +x /home/runner/actions-runner/entrypoint.sh

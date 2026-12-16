@@ -212,6 +212,13 @@ the private one.
    uses that file. A change to the version file on `main` triggers publication of
    both runner images to GHCR.
 
+   **Refresh preinstalled system packages.** `runner-base` includes the apt
+   packages Playwright needs for Chromium. They age with the image, and E2E jobs
+   download newer versions again once Ubuntu publishes them. If
+   `playwright install --with-deps` gets slow, run
+   `podman build --no-cache docker/runner-base`, then
+   `./scripts/update-runner-version.sh`, which reuses the fresh layers.
+
    **If you're testing a local change to `docker/` or
    `deploy/
    orchestrator.Dockerfile` before it's published:** build locally
