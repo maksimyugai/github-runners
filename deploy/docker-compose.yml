@@ -16,7 +16,7 @@ services:
     # `docker compose build` / `podman-compose build` before `up`, same as
     # before this image existed — Compose only builds when asked to, `up`
     # alone just pulls `image:`.
-    image: ghcr.io/maksimyugai/github-runners-orchestrator:${ORCHESTRATOR_TAG:-v0.3.0} # x-release-please-version
+    image: ghcr.io/maksimyugai/github-runners-orchestrator:${ORCHESTRATOR_TAG:-v0.4.0} # x-release-please-version
     build:
       context: ..
       dockerfile: deploy/orchestrator.Dockerfile

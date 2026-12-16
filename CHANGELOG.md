@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/maksimyugai/github-runners/compare/v0.3.0...v0.4.0) (2026-12-16)
+
+
+### Features
+
+* add a Go orchestrator based on runner scale sets ([#17](https://github.com/maksimyugai/github-runners/issues/17)) ([26a0a1e](https://github.com/maksimyugai/github-runners/commit/26a0a1ee20e360e1faab4c744b46e7ff403d2f7f))
+* let the orchestrator skip migrated repositories ([#15](https://github.com/maksimyugai/github-runners/issues/15)) ([26657bf](https://github.com/maksimyugai/github-runners/commit/26657bf95a5ebfdc0dba52c10315809eaf20bc78))
+
 ## [0.3.0](https://github.com/maksimyugai/github-runners/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
