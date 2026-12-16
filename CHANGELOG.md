@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/maksimyugai/github-runners/compare/v0.4.0...v1.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove the webhook orchestrator and the Cloudflare Tunnel ([#21](https://github.com/maksimyugai/github-runners/issues/21))
+
+### Features
+
+* remove the webhook orchestrator and the Cloudflare Tunnel ([#21](https://github.com/maksimyugai/github-runners/issues/21)) ([2856c46](https://github.com/maksimyugai/github-runners/commit/2856c468bc0979340f6e6161124cc8b5ebe7b974))
+
 ## [0.4.0](https://github.com/maksimyugai/github-runners/compare/v0.3.0...v0.4.0) (2026-12-16)
 
 
