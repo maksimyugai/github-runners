@@ -32,9 +32,19 @@ runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.h
 Swap the tier label (`general`/`docker`/`deploy`) in the `fromJSON(...)` array
 per job. `push` events have no `pull_request` context, so the condition is
 always false for them — pushes to main always get the self-hosted runner.
-`github.event.pull_request.head.repo.full_name` is populated by GitHub itself
-from the PR's actual origin, not attacker-controlled content, so it can't be
-spoofed from inside the PR's own diff.
+
+**This condition is not a security boundary.** It keeps ordinary fork PRs off
+these runners, but GitHub reads the workflow from the PR itself, so a fork can
+replace `runs-on` with a self-hosted label. The actual protection is the approval
+setting, which every public repo here must have:
+
+```bash
+gh api -X PUT repos/OWNER/REPO/actions/permissions/fork-pr-contributor-approval \
+  -f approval_policy=all_external_contributors
+```
+
+Before approving a fork's run, read its changes to `.github/` and to every script
+the workflows call.
 
 This is the standard for every **public** repo in this rollout — a repo's
 GitHub-hosted-vs-self-hosted split isn't just "which jobs never see a fork PR,"
@@ -50,26 +60,35 @@ jobs, before this pattern existed. No fork PR had actually been opened against
 it in the exposure window (verified via `gh pr list`), but the gap was real.
 Fixed in the same pass as example-web's rollout.
 
-## Cache pool isolation (public vs private repos)
+## Cache pool isolation
 
 Every job's cache mounts (`~/.cache/deno`, `~/.npm`, `~/.cache/ms-playwright`,
-`/opt/hostedtoolcache`) are backed by one of **two separate named-volume
-pools**, chosen per job:
+`/opt/hostedtoolcache`) are backed by one of **four separate named-volume
+pools**, chosen per job by a suffix on the volume names:
 
-- `deno-cache`, `npm-cache`, `playwright-cache`, `toolcache-cache` — private
-  repos only.
-- `deno-cache-public`, `npm-cache-public`, `playwright-cache-public`,
-  `toolcache-cache-public` — everything else (public repos, and any repo whose
-  visibility couldn't be determined).
+| Repository                                      | `general`, `docker` | `deploy`         |
+| ----------------------------------------------- | ------------------- | ---------------- |
+| private                                         | no suffix           | `-deploy`        |
+| public, or its visibility could not be determined | `-public`         | `-public-deploy` |
 
-This exists because a repo that becomes public can receive fork-PR-triggered
+The `deploy` tier has its own volumes because jobs run the tools they find in the
+cache without verifying them. Otherwise a compromised dependency in any CI job
+could replace `deno` or `node` there, and the next deploy would run it with
+production credentials. Keep jobs that execute third-party code but need no
+production access, such as tests, out of the `deploy` tier where possible.
+
+This does not contain the `docker` tier. Its jobs control the host's container
+engine, so they can reach every volume and the orchestrator's GitHub App key. Use
+that tier only for jobs that need `docker run`.
+
+Public repositories are separate because a repo that becomes public can receive fork-PR-triggered
 jobs even behind org-level manual approval, and a shared cache is a natural
 cross-repo poisoning vector — a malicious cache entry planted by a public-repo
 job would otherwise be picked up by a private-repo build sharing the same
 volume. The orchestrator looks up the repository's visibility on GitHub
 (`internal/github/visibility.go`) and uses the private pool only for an explicit
 `private: true`. Anything else, including a failed lookup, gets the public pool.
-Both pools are pruned the same way by `scripts/prune-caches.sh`.
+`scripts/prune-caches.sh` prunes all pools.
 
 No action is needed to opt a repo in or out — visibility is read live from
 GitHub on every job. If a repo flips from private to public, its next job simply

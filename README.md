@@ -29,10 +29,9 @@ project's own workflow files:
 | `docker`  | jobs needing a Docker daemon (e.g. a `docker run`-based scanner, a native Actions `container:` job) | `runner-docker` (adds the Docker CLI, talks to the _host's_ socket) |
 | `deploy`  | production-mutating jobs (D1 migrations, `wrangler deploy`)                                         | `runner-base`                                                       |
 
-Four cache volumes (`deno-cache`, `npm-cache`, `playwright-cache`,
-`toolcache-cache`) are shared across every container and every project, so
-dependency resolution and browser/tool downloads aren't repeated cold on every
-single job.
+Dependencies, browsers, and tools are cached in volumes shared between projects.
+Private and public repositories use separate volumes, and so does the `deploy`
+tier, so that a CI job cannot change what a production deploy runs.
 
 ## Repo layout
 

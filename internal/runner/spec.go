@@ -15,6 +15,9 @@ const (
 	managedBy      = "scaleset"
 )
 
+// deployTier is the tier whose jobs hold production credentials.
+const deployTier = "deploy"
+
 // Spec describes one ephemeral runner.
 type Spec struct {
 	Name, Image, Repo, Tier, JITConfig string
@@ -33,6 +36,11 @@ func options(s Spec) client.ContainerCreateOptions {
 	pool := "-public"
 	if s.Private {
 		pool = ""
+	}
+	// Jobs run the tools they find in these volumes without verifying them, so
+	// a volume that CI can write must never reach a job with production access.
+	if s.Tier == deployTier {
+		pool += "-deploy"
 	}
 	cfg := &container.Config{
 		Image:  s.Image,

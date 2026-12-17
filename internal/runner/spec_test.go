@@ -34,11 +34,19 @@ func TestOptionsGeneral(t *testing.T) {
 
 func TestOptionsCachePools(t *testing.T) {
 	for _, tt := range []struct {
+		tier    string
 		private bool
 		suffix  string
-	}{{true, ""}, {false, "-public"}} {
+	}{
+		{"general", true, ""},
+		{"general", false, "-public"},
+		{"docker", true, ""},
+		{"docker", false, "-public"},
+		{"deploy", true, "-deploy"},
+		{"deploy", false, "-public-deploy"},
+	} {
 		s := baseSpec()
-		s.Private = tt.private
+		s.Tier, s.Private = tt.tier, tt.private
 		want := []string{
 			"deno-cache" + tt.suffix + ":/home/runner/.cache/deno",
 			"npm-cache" + tt.suffix + ":/home/runner/.npm",
@@ -46,7 +54,7 @@ func TestOptionsCachePools(t *testing.T) {
 			"toolcache-cache" + tt.suffix + ":/opt/hostedtoolcache",
 		}
 		if got := options(s).HostConfig.Binds; !slices.Equal(got, want) {
-			t.Errorf("private=%v: binds = %v, want %v", tt.private, got, want)
+			t.Errorf("tier=%s private=%v: binds = %v, want %v", tt.tier, tt.private, got, want)
 		}
 	}
 }

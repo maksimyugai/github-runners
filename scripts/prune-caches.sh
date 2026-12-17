@@ -28,8 +28,14 @@ if [[ -z "${CONTAINER_ENGINE:-}" ]]; then
   fi
 fi
 
-for volume in deno-cache npm-cache playwright-cache toolcache-cache \
-              deno-cache-public npm-cache-public playwright-cache-public toolcache-cache-public; do
+volumes=()
+for pool in "" -public -deploy -public-deploy; do
+  for cache in deno npm playwright toolcache; do
+    volumes+=("${cache}-cache${pool}")
+  done
+done
+
+for volume in "${volumes[@]}"; do
   echo "Pruning ${volume} (older than ${MAX_AGE_DAYS} days) via ${CONTAINER_ENGINE}..."
   "$CONTAINER_ENGINE" run --rm \
     -v "${volume}:/data" \
