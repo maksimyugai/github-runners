@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/maksimyugai/github-runners/compare/v1.0.0...v1.0.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* give the deploy tier its own cache volumes ([#30](https://github.com/maksimyugai/github-runners/issues/30)) ([4f75001](https://github.com/maksimyugai/github-runners/commit/4f75001d492b1b5f0e012271aaa3c5dfc5f58ca5))
+* update Go to 1.27.5 and check dependencies automatically ([#31](https://github.com/maksimyugai/github-runners/issues/31)) ([4ce9aac](https://github.com/maksimyugai/github-runners/commit/4ce9aaca3daa3c224e0f1b87d51b018fd49601fc))
+
 ## [1.0.0](https://github.com/maksimyugai/github-runners/compare/v0.4.0...v1.0.0) (2026-12-16)
 
 
