@@ -117,7 +117,8 @@ func TestList(t *testing.T) {
 }
 
 func TestRemove(t *testing.T) {
-	e, _ := newTestEngine(t, nil) // Every call returns 404.
+	// The container is gone already, so its removal returns 404.
+	e, _ := newTestEngine(t, map[string]http.HandlerFunc{"GET /containers/json": reply(200, "[]")})
 	e.workRoot = t.TempDir()
 	dir := filepath.Join(e.workRoot, "shared-runner-x-1")
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -128,6 +129,81 @@ func TestRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("work folder still exists: %v", err)
+	}
+}
+
+func TestRemoveStopsRunningContainerFirst(t *testing.T) {
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{
+		"POST /containers/a/stop": reply(204, ""),
+		"DELETE /containers/a":    reply(204, ""),
+	})
+	e.workRoot = t.TempDir()
+	if err := e.Remove(context.Background(), Container{ID: "a", Name: "shared-runner-x-1", State: Running}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"POST /containers/a/stop", "DELETE /containers/a"}; !slices.Equal(api.calls, want) {
+		t.Errorf("calls = %v, want %v", api.calls, want)
+	}
+}
+
+func TestRemoveDeletesOnlyLeftoversOfTheJob(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "shared-runner-x-1")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{
+		"DELETE /containers/a": reply(204, ""),
+		"GET /containers/json": reply(200, fmt.Sprintf(`[
+			{"Id":"a","Mounts":[{"Source":"%[1]s"}]},
+			{"Id":"whole","Mounts":[{"Source":"/cache"},{"Source":"%[1]s"}]},
+			{"Id":"inside","Mounts":[{"Source":"%[1]s/repo"}]},
+			{"Id":"sibling","Mounts":[{"Source":"%[1]s0/repo"}]},
+			{"Id":"parent","Mounts":[{"Source":"%[2]s"}]},
+			{"Id":"other"}]`, dir, root)),
+		"DELETE /containers/whole":  reply(204, ""),
+		"DELETE /containers/inside": reply(204, ""),
+	})
+	e.workRoot = root
+	if err := e.Remove(context.Background(), Container{ID: "a", Name: "shared-runner-x-1", State: Exited}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"GET /containers/json",
+		"POST /containers/whole/kill", "DELETE /containers/whole",
+		"POST /containers/inside/kill", "DELETE /containers/inside",
+		"DELETE /containers/a",
+	}
+	if !slices.Equal(api.calls, want) {
+		t.Errorf("calls = %v, want %v", api.calls, want)
+	}
+}
+
+func TestRemoveWithoutNameTouchesNothingElse(t *testing.T) {
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{"DELETE /containers/a": reply(204, "")})
+	e.workRoot = t.TempDir()
+	if err := e.Remove(context.Background(), Container{ID: "a", State: Exited}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"DELETE /containers/a"}; !slices.Equal(api.calls, want) {
+		t.Errorf("calls = %v, want %v", api.calls, want)
+	}
+	if _, err := os.Stat(e.workRoot); err != nil {
+		t.Errorf("the folder of all jobs was removed: %v", err)
+	}
+}
+
+func TestRemoveKeepsContainerWhenLeftoversRemain(t *testing.T) {
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{"GET /containers/json": reply(500, `{"message":"busy"}`)})
+	e.workRoot = t.TempDir()
+	if err := os.Mkdir(filepath.Join(e.workRoot, "shared-runner-x-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Remove(context.Background(), Container{ID: "a", Name: "shared-runner-x-1", State: Exited}); err == nil {
+		t.Error("want an error")
+	}
+	if slices.Contains(api.calls, "DELETE /containers/a") {
+		t.Error("removed the container, so the cleanup would not be repeated")
 	}
 }
 

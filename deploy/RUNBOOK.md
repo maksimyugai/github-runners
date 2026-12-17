@@ -141,6 +141,11 @@ the private one.
    `GITHUB_APP_PRIVATE_KEY` blank, edit the `pass://...` paths at the top of
    `deploy/fetch-secrets.sh` to match your vault, and run the script. Run it
    again whenever a value rotates.
+   `RUNNER_MEMORY_GB`, `RUNNER_CPUS`, and `RUNNER_MAX_LIFETIME` limit each runner
+   in every tier. Without them, one job can exhaust the host or hold a slot until
+   someone notices. They do not cover containers that a `docker` tier job starts
+   itself. When a runner is stopped for its lifetime, the log says so, and GitHub
+   marks the job as failed after some minutes.
 4. Point the stack at your container engine. Copy `deploy/.env.example` to
    `deploy/.env` and set `HOST_DOCKER_SOCKET_PATH` to the same value there (for
    the orchestrator's own mount) and in `orchestrator-go.env` (for `docker` tier

@@ -23,6 +23,9 @@ type Spec struct {
 	Name, Image, Repo, Tier, JITConfig string
 	// Private selects the cache volumes that public repositories cannot write.
 	Private bool
+	// MemoryBytes and CPUs are limits, or 0 for none.
+	MemoryBytes int64
+	CPUs        int
 
 	// SocketPath is the host's container engine socket. It is mounted at the
 	// same path in the container, because the host engine resolves the paths
@@ -57,6 +60,11 @@ func options(s Spec) client.ContainerCreateOptions {
 			"playwright-cache" + pool + ":/home/runner/.cache/ms-playwright",
 			"toolcache-cache" + pool + ":/opt/hostedtoolcache",
 		},
+	}
+	host.NanoCPUs = int64(s.CPUs) * 1e9
+	if s.MemoryBytes > 0 {
+		host.Memory = s.MemoryBytes
+		host.MemorySwap = s.MemoryBytes // No swap, which would slow the whole host down.
 	}
 	if s.SocketPath != "" {
 		cfg.Env = append(cfg.Env, "DOCKER_HOST=unix://"+s.SocketPath)

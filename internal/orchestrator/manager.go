@@ -20,10 +20,13 @@ const (
 	// completionGrace is how long a finished runner keeps counting as serving
 	// its job while GitHub has not reported the completion.
 	completionGrace = time.Minute
-	createdGrace    = time.Minute
-	startTimeout    = 30 * time.Second
-	startRetry      = 10 * time.Second
-	logLines        = 50
+	// lostGrace is the same for a runner stopped during a job, because GitHub
+	// notices only after a while that it is gone.
+	lostGrace    = 15 * time.Minute
+	createdGrace = time.Minute
+	startTimeout = 30 * time.Second
+	startRetry   = 10 * time.Second
+	logLines     = 50
 )
 
 // Containers runs runner containers. *runner.Engine implements it.
@@ -45,7 +48,7 @@ type pool struct {
 	assigned     int
 	waitingSince time.Time
 	retryAt      time.Time
-	finished     map[string]time.Time // exited runners whose completion is not reported
+	finished     map[string]time.Time // runners that are gone but whose completion is not reported, until when to count them
 	completed    map[string]bool      // reported completions whose container still exists
 	capacity     int
 	changed      chan struct{} // closed when capacity changes
@@ -58,6 +61,9 @@ type Manager struct {
 	private    func(context.Context, config.Repo) bool
 	socketPath string
 	socketGID  string
+	memory     int64
+	cpus       int
+	lifetime   time.Duration
 	wake       chan struct{}
 
 	mu    sync.Mutex
@@ -73,6 +79,7 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 		limits:     budget.Limits{Total: cfg.MaxTotal, Tier: map[string]int{}},
 		containers: c, private: private,
 		socketPath: cfg.HostSocketPath, socketGID: socketGID,
+		memory: cfg.MemoryBytes, cpus: cfg.CPUs, lifetime: cfg.MaxLifetime,
 		wake:  make(chan struct{}, 1),
 		pools: map[budget.Key]*pool{}, exited: map[string]bool{},
 	}
@@ -189,11 +196,18 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 		case c.State == runner.Exited:
 			remove = append(remove, c)
 			if p != nil && !m.exited[c.Name] && !p.completed[c.Name] {
-				p.finished[c.Name] = now
+				p.finished[c.Name] = now.Add(completionGrace)
 			}
 			m.exited[c.Name] = true
 		case c.State == runner.Created && now.Sub(c.Created) > createdGrace:
 			remove = append(remove, c)
+		case c.State == runner.Running && m.lifetime > 0 && now.Sub(c.Created) > m.lifetime:
+			remove = append(remove, c)
+			occupied[key]++ // Until it is really gone.
+			if p != nil && !m.exited[c.Name] && !p.completed[c.Name] {
+				p.finished[c.Name] = now.Add(lostGrace)
+			}
+			m.exited[c.Name] = true
 		default:
 			occupied[key]++
 			if p != nil && !p.completed[c.Name] {
@@ -214,8 +228,8 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 				delete(p.completed, name)
 			}
 		}
-		for name, at := range p.finished {
-			if now.Sub(at) > completionGrace {
+		for name, until := range p.finished {
+			if now.After(until) {
 				delete(p.finished, name)
 			}
 		}
@@ -259,7 +273,8 @@ func (m *Manager) remove(ctx context.Context, c runner.Container) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	log := slog.With("repo", c.Repo, "tier", c.Tier, "runner", c.Name)
-	if c.State == runner.Exited {
+	switch c.State {
+	case runner.Exited:
 		code, tail, err := m.containers.Result(ctx, c.ID, logLines)
 		// The runner exits with code 0 even if it could not register, so also
 		// report a runner that never ran a job.
@@ -268,7 +283,9 @@ func (m *Manager) remove(ctx context.Context, c runner.Container) {
 		} else {
 			log.Info("runner finished")
 		}
-	} else {
+	case runner.Running:
+		log.Warn("stopping a runner that exceeded its lifetime", "lifetime", m.lifetime.String())
+	default:
 		log.Warn("removing a container that never started")
 	}
 	if err := m.containers.Remove(ctx, c); err != nil {
@@ -282,7 +299,7 @@ func (m *Manager) start(ctx context.Context, p *pool) {
 	s := runner.Spec{
 		Name: runnerName(p.repo.Name), Image: p.tier.Image,
 		Repo: p.key.Repo, Tier: p.key.Tier,
-		Private: m.private(ctx, p.repo),
+		Private: m.private(ctx, p.repo), MemoryBytes: m.memory, CPUs: m.cpus,
 	}
 	workFolder := "_work"
 	if p.tier.UseSocket {

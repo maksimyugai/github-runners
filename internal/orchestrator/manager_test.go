@@ -179,13 +179,16 @@ func message(id, assigned int, completed ...string) *scaleset.RunnerScaleSetMess
 // start runs a manager with one general pool per set, named o/a, o/b, and so on.
 func start(t *testing.T, engine *fakeEngine, limit int, sets ...*fakeSet) (stop func()) {
 	t.Helper()
+	return startWith(t, config.Config{}, engine, limit, sets...)
+}
+
+func startWith(t *testing.T, cfg config.Config, engine *fakeEngine, limit int, sets ...*fakeSet) (stop func()) {
+	t.Helper()
 	if engine.containers == nil {
 		engine.containers = map[string]runner.Container{}
 	}
-	cfg := config.Config{
-		Tiers:    map[string]config.Tier{"general": {Name: "general", Image: "base:1", Max: limit}},
-		MaxTotal: 12,
-	}
+	cfg.Tiers = map[string]config.Tier{"general": {Name: "general", Image: "base:1", Max: limit}}
+	cfg.MaxTotal = 12
 	byKey := map[budget.Key]ScaleSet{}
 	for i, s := range sets {
 		r := config.Repo{Owner: "o", Name: string(rune('a' + i)), Tiers: []string{"general"}}
@@ -335,6 +338,46 @@ func TestStuckCreatedContainerIsRemoved(t *testing.T) {
 		after(40 * time.Second)
 		if e.count() != 0 {
 			t.Error("stuck container was not removed")
+		}
+	})
+}
+
+func TestRunnerIsStoppedAfterItsLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s := &fakeEngine{}, newFakeSet(1)
+		defer startWith(t, config.Config{MaxLifetime: time.Hour, MemoryBytes: 1 << 30, CPUs: 2}, e, 1, s)()
+		after(59 * time.Minute)
+		if e.count() != 1 {
+			t.Fatal("stopped before the limit")
+		}
+		if got := e.spec(0); got.MemoryBytes != 1<<30 || got.CPUs != 2 {
+			t.Errorf("limits not passed on: %+v", got)
+		}
+		after(2 * time.Minute)
+		if e.count() != 0 {
+			t.Fatal("still running after the limit")
+		}
+		// GitHub still counts the job, but no runner can continue it.
+		after(10 * time.Minute)
+		if e.starts() != 1 {
+			t.Errorf("starts = %d, want no runner for the lost job", e.starts())
+		}
+		// Once GitHub reports it, the next job gets the slot at once.
+		s.messages <- message(1, 1, e.name(0))
+		after(3 * time.Second)
+		if e.starts() != 2 {
+			t.Errorf("starts = %d after completion, want 2", e.starts())
+		}
+	})
+}
+
+func TestNoLifetimeLimitByDefault(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &fakeEngine{}
+		defer start(t, e, 1, newFakeSet(1))()
+		after(48 * time.Hour)
+		if e.count() != 1 || e.starts() != 1 {
+			t.Errorf("containers, starts = %d, %d, want 1, 1", e.count(), e.starts())
 		}
 	})
 }

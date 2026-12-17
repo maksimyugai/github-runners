@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Tier is a class of runner, selected by a workflow's runs-on label.
@@ -39,6 +40,11 @@ type Config struct {
 	MaxTotal      int
 	// HostSocketPath is the container engine socket as the host sees it.
 	HostSocketPath string
+	// MemoryBytes and CPUs limit each runner, and MaxLifetime is when a runner is stopped
+	// even if its job is still running. Zero means no limit.
+	MemoryBytes int64
+	CPUs        int
+	MaxLifetime time.Duration
 }
 
 // Load reads and validates the configuration, reporting every problem at once.
@@ -87,6 +93,28 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.HostSocketPath == "" {
 		cfg.HostSocketPath = "/var/run/docker.sock"
+	}
+
+	if v := getenv("RUNNER_MEMORY_GB"); v != "" {
+		gb, err := strconv.Atoi(v)
+		if err != nil || gb < 1 {
+			errs = append(errs, fmt.Errorf("RUNNER_MEMORY_GB must be a positive number, got %q", v))
+		}
+		cfg.MemoryBytes = int64(gb) << 30
+	}
+	if v := getenv("RUNNER_CPUS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("RUNNER_CPUS must be a positive number, got %q", v))
+		}
+		cfg.CPUs = n
+	}
+	if v := getenv("RUNNER_MAX_LIFETIME"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute {
+			errs = append(errs, fmt.Errorf("RUNNER_MAX_LIFETIME must be at least 1m, such as 2h, got %q", v))
+		}
+		cfg.MaxLifetime = d
 	}
 
 	var installations []struct {

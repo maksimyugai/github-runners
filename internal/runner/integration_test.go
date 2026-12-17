@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 )
 
 // TestEngineIntegration runs a docker tier container with an invalid JIT config
@@ -61,5 +64,56 @@ func TestEngineIntegration(t *testing.T) {
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// TestRemoveIntegration stops a running container and deletes what its job left
+// behind. The containers have no label, so a live orchestrator ignores them.
+func TestRemoveIntegration(t *testing.T) {
+	e, err := NewEngine("unix://" + os.Getenv("RUNNER_SOCKET"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	e.workRoot = t.TempDir()
+	const name = "gr-integration-remove"
+	dir := filepath.Join(e.workRoot, name)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(name, bind string) string {
+		o := client.ContainerCreateOptions{
+			Name:       name,
+			Config:     &container.Config{Image: os.Getenv("RUNNER_IMAGE"), Entrypoint: []string{"sleep", "300"}},
+			HostConfig: &container.HostConfig{Binds: []string{bind}},
+		}
+		c, err := e.api.ContainerCreate(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = e.api.ContainerRemove(context.Background(), c.ID, client.ContainerRemoveOptions{Force: true})
+		})
+		if _, err := e.api.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	id := run(name, dir+":"+dir)
+	leftover := run(name+"-leftover", dir+":/work")
+	other := run(name+"-other", e.workRoot+":/work")
+
+	if err := e.Remove(ctx, Container{ID: id, Name: name, State: Running}); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{id: false, leftover: false, other: true} {
+		_, err := e.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+		if got := err == nil; got != want {
+			t.Errorf("container %s exists = %v, want %v", id, got, want)
+		}
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("work folder remains: %v", err)
 	}
 }

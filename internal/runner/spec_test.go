@@ -93,3 +93,14 @@ func TestOptionsIgnoresSocketSettingsWithoutSocket(t *testing.T) {
 		t.Errorf("socket settings leaked: %v %v", o.HostConfig.Binds, o.HostConfig.GroupAdd)
 	}
 }
+
+func TestOptionsLimits(t *testing.T) {
+	s := baseSpec()
+	if h := options(s).HostConfig; h.Memory != 0 || h.MemorySwap != 0 || h.NanoCPUs != 0 {
+		t.Errorf("limit without a setting: %d, %d, %d", h.Memory, h.MemorySwap, h.NanoCPUs)
+	}
+	s.MemoryBytes, s.CPUs = 12<<30, 8
+	if h := options(s).HostConfig; h.Memory != 12<<30 || h.MemorySwap != 12<<30 || h.NanoCPUs != 8e9 {
+		t.Errorf("memory, swap, cpus = %d, %d, %d", h.Memory, h.MemorySwap, h.NanoCPUs)
+	}
+}

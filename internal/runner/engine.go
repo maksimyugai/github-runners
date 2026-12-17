@@ -21,6 +21,9 @@ import (
 // host, in the orchestrator, and in the runner.
 const WorkRoot = "/tmp/github-runners-work"
 
+// stopSeconds lets a stopped runner empty its work folder.
+const stopSeconds = 15
+
 // State is the part of a container's life cycle that matters for scheduling.
 type State int
 
@@ -143,18 +146,68 @@ func (e *Engine) Result(ctx context.Context, id string, lines int) (int, string,
 	return code, out.String(), nil
 }
 
-// Remove deletes a container and its work folder. The runner empties the
-// folder itself, because its files belong to a user this process cannot act as.
+// Remove deletes a container, stopping it first if necessary, the containers its
+// job left behind, and its work folder. The runner empties the folder itself,
+// because its files belong to a user this process cannot act as.
+//
+// The container goes after the leftovers: while it exists, the caller sees it
+// and tries again if something failed.
 func (e *Engine) Remove(ctx context.Context, c Container) error {
+	if c.State == Running {
+		timeout := stopSeconds
+		// The forced removal below also handles a failed stop.
+		_, _ = e.api.ContainerStop(ctx, c.ID, client.ContainerStopOptions{Timeout: &timeout})
+	}
+	// Without a name, this would be the folder that holds every job's files.
+	var workDir string
+	if c.Name != "" {
+		workDir = filepath.Join(e.workRoot, c.Name)
+		if _, err := os.Stat(workDir); err != nil {
+			workDir = "" // Only docker tier jobs have one.
+		}
+	}
+	if workDir != "" {
+		if err := e.removeLeftovers(ctx, c.ID, workDir); err != nil {
+			return err
+		}
+	}
 	_, err := e.api.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
 	if err != nil && !errdefs.IsNotFound(err) {
 		return fmt.Errorf("remove container %s: %w", c.Name, err)
 	}
-	if c.Name == "" {
+	if workDir == "" {
 		return nil
 	}
-	if err := os.Remove(filepath.Join(e.workRoot, c.Name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(workDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove work folder: %w", err)
+	}
+	return nil
+}
+
+// removeLeftovers deletes containers that a docker tier job started and did not
+// remove. They are recognized by a mount from the job's own work folder, so
+// containers without such a mount stay.
+func (e *Engine) removeLeftovers(ctx context.Context, runnerID, workDir string) error {
+	result, err := e.api.ContainerList(ctx, client.ContainerListOptions{All: true})
+	if err != nil {
+		return fmt.Errorf("list leftover containers: %w", err)
+	}
+	for _, c := range result.Items {
+		if c.ID == runnerID {
+			continue
+		}
+		for _, m := range c.Mounts {
+			if m.Source != workDir && !strings.HasPrefix(m.Source, workDir+"/") {
+				continue
+			}
+			// Without this, Podman waits 10 seconds for each container to stop.
+			_, _ = e.api.ContainerKill(ctx, c.ID, client.ContainerKillOptions{Signal: "KILL"})
+			_, err := e.api.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
+			if err != nil && !errdefs.IsNotFound(err) {
+				return fmt.Errorf("remove leftover container %s: %w", c.ID, err)
+			}
+			break
+		}
 	}
 	return nil
 }

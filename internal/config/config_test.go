@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func validEnv() map[string]string {
@@ -51,12 +52,28 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+func TestLoadRunnerLimits(t *testing.T) {
+	env := validEnv()
+	env["RUNNER_MEMORY_GB"], env["RUNNER_CPUS"], env["RUNNER_MAX_LIFETIME"] = "12", "8", "2h"
+	got, err := load(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.MemoryBytes != 12<<30 || got.CPUs != 8 || got.MaxLifetime != 2*time.Hour {
+		t.Errorf("memory, cpus, lifetime = %d, %d, %v", got.MemoryBytes, got.CPUs, got.MaxLifetime)
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	for _, tt := range []struct{ name, key, value, want string }{
 		{"missing app id", "GITHUB_APP_ID", "", "GITHUB_APP_ID"},
 		{"invalid JSON", "GITHUB_REPOS", "{", "GITHUB_REPOS"},
 		{"zero limit", "TIER_DEPLOY_MAX_CONCURRENT", "0", "TIER_DEPLOY_MAX_CONCURRENT"},
 		{"text limit", "MAX_CONCURRENT_TOTAL", "abc", "MAX_CONCURRENT_TOTAL"},
+		{"zero memory", "RUNNER_MEMORY_GB", "0", "RUNNER_MEMORY_GB"},
+		{"negative cpus", "RUNNER_CPUS", "-1", "RUNNER_CPUS"},
+		{"lifetime without a unit", "RUNNER_MAX_LIFETIME", "2", "RUNNER_MAX_LIFETIME"},
+		{"short lifetime", "RUNNER_MAX_LIFETIME", "5s", "RUNNER_MAX_LIFETIME"},
 		{"no tiers", "GITHUB_REPOS", `[{"owner":"iumalabs","repo":"x"}]`, "iumalabs/x: no tiers"},
 		{"unknown tier", "GITHUB_REPOS", `[{"owner":"iumalabs","repo":"x","tiers":["gpu"]}]`, `iumalabs/x: unknown tier "gpu"`},
 		{"duplicate tier", "GITHUB_REPOS", `[{"owner":"iumalabs","repo":"x","tiers":["deploy","deploy"]}]`, `iumalabs/x: duplicate tier "deploy"`},
