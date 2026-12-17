@@ -1,5 +1,8 @@
 FROM docker.io/library/ubuntu:26.04
 
+# Lets scripts/prune.sh recognize unnamed leftovers of our builds.
+LABEL github-runners.image=true
+
 ARG DENO_VERSION=2.1.4
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -70,7 +73,7 @@ ENV AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache
 # `playwright install` deletes browsers it considers unused. It tracks users by
 # install path, and those paths vanish with each container, so jobs on
 # different Playwright versions would delete each other's browsers from the
-# shared volume. scripts/prune-caches.sh handles cleanup instead.
+# shared volume. scripts/prune.sh handles cleanup instead.
 ENV PLAYWRIGHT_SKIP_BROWSER_GC=1
 
 COPY entrypoint.sh /home/runner/actions-runner/entrypoint.sh

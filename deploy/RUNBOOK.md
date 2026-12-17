@@ -88,7 +88,7 @@ job would otherwise be picked up by a private-repo build sharing the same
 volume. The orchestrator looks up the repository's visibility on GitHub
 (`internal/github/visibility.go`) and uses the private pool only for an explicit
 `private: true`. Anything else, including a failed lookup, gets the public pool.
-`scripts/prune-caches.sh` prunes all pools.
+`scripts/prune.sh` limits the size of every pool.
 
 No action is needed to opt a repo in or out — visibility is read live from
 GitHub on every job. If a repo flips from private to public, its next job simply
@@ -228,13 +228,25 @@ the private one.
    `container: image: ...` jobs work — see the next Troubleshooting entry for
    why that YAML feature specifically isn't supported on this infra even with
    the symlink in place.
-9. Add `0 3 * * * MAX_AGE_DAYS=14 /path/to/scripts/prune-caches.sh` to host
-    crontab — `prune-caches.sh` does its own podman/docker detection the same
-    way (`command -v`, preferring podman), so no extra `CONTAINER_ENGINE`
-    setting is needed unless you want to force one. (The `VAR=value` must come
-    _after_ the five time fields — cron treats a leading `VAR=value` as a
-    crontab-wide assignment line, not part of a job.) Cron itself runs
-    independently of any login session, so it doesn't need the linger fix above.
+9. Schedule the cleanup of caches and old images. From the repository root:
+
+   ```bash
+   DRY_RUN=1 ./scripts/prune.sh   # shows what it would delete
+   mkdir -p ~/.config/systemd/user
+   sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-prune.service \
+     > ~/.config/systemd/user/github-runners-prune.service
+   cp deploy/systemd/github-runners-prune.timer ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now github-runners-prune.timer
+   ```
+
+   It runs every night at 04:00, or after the next start if the host was off.
+   It needs the linger setting from above. The script empties a cache volume that
+   exceeds 5 GB, unless a container is using it, and keeps the three newest
+   images of each kind plus the ones in `orchestrator-go.env`. The next jobs fill
+   an emptied cache again. Change the limits with `Environment=` lines
+   (`systemctl --user edit github-runners-prune.service`), and read the results
+   with `journalctl --user -u github-runners-prune`.
 
 ## Serve another repository
 
