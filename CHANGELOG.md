@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/maksimyugai/github-runners/compare/v1.0.1...v1.1.0) (2026-12-17)
+
+
+### Features
+
+* limit the memory, CPU, and lifetime of runners ([#33](https://github.com/maksimyugai/github-runners/issues/33)) ([d04a18d](https://github.com/maksimyugai/github-runners/commit/d04a18da14b657f0bc122cf64af886d4abe7fae6))
+
 ## [1.0.1](https://github.com/maksimyugai/github-runners/compare/v1.0.0...v1.0.1) (2026-12-17)
 
 
