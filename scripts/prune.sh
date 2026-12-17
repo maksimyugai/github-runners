@@ -78,7 +78,8 @@ prune_images() {
     keep["${id:0:12}"]=1
   done < <(configured_images)
 
-  # Several tags can name one image, so count images and not tags.
+  # Several tags can name one image, so count images and not tags. Podman also
+  # lists an image's names in other repositories, which awk drops.
   local -A seen=()
   while read -r _ _ _ _ id name; do
     if [[ -z "${seen[${id}]:-}" ]]; then
@@ -93,7 +94,8 @@ prune_images() {
     # Not forced, so the engine refuses to remove an image that is in use.
     engine image rm "${name}" >/dev/null || echo "${name}: kept, see the message above"
   done < <(engine images --filter "reference=${repository}" \
-    --format '{{.CreatedAt}} {{.ID}} {{.Repository}}:{{.Tag}}' | grep -v '<none>' | sort -r)
+    --format '{{.CreatedAt}} {{.ID}} {{.Repository}}:{{.Tag}}' |
+    awk -v prefix="${repository}:" 'index($6, prefix) == 1 && $6 !~ /<none>/' | sort -r)
 }
 
 for pool in "" -public -deploy -public-deploy; do
