@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/maksimyugai/github-runners/compare/v1.2.0...v1.3.0) (2026-12-17)
+
+
+### Features
+
+* send alerts to Telegram ([#44](https://github.com/maksimyugai/github-runners/issues/44)) ([c948098](https://github.com/maksimyugai/github-runners/commit/c9480984f1672877a783dd5ecfe3d082ae4aeff0))
+
+
+### Bug Fixes
+
+* keep image names from other repositories during cleanup ([#42](https://github.com/maksimyugai/github-runners/issues/42)) ([5064f52](https://github.com/maksimyugai/github-runners/commit/5064f52086e82f2e0a114990b47da207ba556f75))
+
 ## [1.2.0](https://github.com/maksimyugai/github-runners/compare/v1.1.1...v1.2.0) (2026-12-17)
 
 
