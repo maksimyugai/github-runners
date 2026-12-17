@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/maksimyugai/github-runners/compare/v1.1.1...v1.2.0) (2026-12-17)
+
+
+### Features
+
+* clean up caches and old images every night ([#39](https://github.com/maksimyugai/github-runners/issues/39)) ([20a61d1](https://github.com/maksimyugai/github-runners/commit/20a61d11e1bbe9e5e86b5b26e3f6312f8ecaf35b))
+
 ## [1.1.1](https://github.com/maksimyugai/github-runners/compare/v1.1.0...v1.1.1) (2026-12-17)
 
 
