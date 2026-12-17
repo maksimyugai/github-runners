@@ -64,6 +64,16 @@ func TestLoadRunnerLimits(t *testing.T) {
 	}
 }
 
+func TestLoadBlockLAN(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "true": true} {
+		env := validEnv()
+		env["RUNNER_BLOCK_LAN"] = value
+		if got, err := load(env); err != nil || got.BlockLAN != want {
+			t.Errorf("%q: BlockLAN = %v, err = %v", value, got.BlockLAN, err)
+		}
+	}
+}
+
 func TestLoadTelegram(t *testing.T) {
 	env := validEnv()
 	env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"] = "1:secret", "-42"
@@ -81,6 +91,7 @@ func TestLoadErrors(t *testing.T) {
 		{"text limit", "MAX_CONCURRENT_TOTAL", "abc", "MAX_CONCURRENT_TOTAL"},
 		{"telegram token without a chat", "TELEGRAM_BOT_TOKEN", "1:secret", "TELEGRAM_CHAT_ID"},
 		{"telegram chat without a token", "TELEGRAM_CHAT_ID", "7", "TELEGRAM_BOT_TOKEN"},
+		{"unclear network setting", "RUNNER_BLOCK_LAN", "on", "RUNNER_BLOCK_LAN"},
 		{"zero memory", "RUNNER_MEMORY_GB", "0", "RUNNER_MEMORY_GB"},
 		{"negative cpus", "RUNNER_CPUS", "-1", "RUNNER_CPUS"},
 		{"lifetime without a unit", "RUNNER_MAX_LIFETIME", "2", "RUNNER_MAX_LIFETIME"},

@@ -104,3 +104,15 @@ func TestOptionsLimits(t *testing.T) {
 		t.Errorf("memory, swap, cpus = %d, %d, %d", h.Memory, h.MemorySwap, h.NanoCPUs)
 	}
 }
+
+func TestOptionsBlockLAN(t *testing.T) {
+	s := baseSpec()
+	if o := options(s); o.Config.User != "" || len(o.HostConfig.CapAdd) != 0 {
+		t.Errorf("rights without the setting: user %q, %v", o.Config.User, o.HostConfig.CapAdd)
+	}
+	s.BlockLAN = true
+	o := options(s)
+	if o.Config.User != "root" || !slices.Equal(o.HostConfig.CapAdd, []string{"NET_ADMIN"}) || !slices.Contains(o.Config.Env, "BLOCK_LAN=1") {
+		t.Errorf("user %q, capabilities %v, env %v", o.Config.User, o.HostConfig.CapAdd, o.Config.Env)
+	}
+}

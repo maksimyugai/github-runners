@@ -117,3 +117,75 @@ func TestRemoveIntegration(t *testing.T) {
 		t.Errorf("work folder remains: %v", err)
 	}
 }
+
+// TestBlockLANIntegration runs a hostile job in place of the runner. It needs
+// internet access and an image built from this checkout.
+func TestBlockLANIntegration(t *testing.T) {
+	e, err := NewEngine("unix://" + os.Getenv("RUNNER_SOCKET"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	run := func(name string, block bool, script string) string {
+		file := filepath.Join(t.TempDir(), "run.sh")
+		if err := os.WriteFile(file, []byte("#!/bin/bash\necho 'Running job: test'\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		o := options(Spec{Name: name, Image: os.Getenv("RUNNER_IMAGE"), JITConfig: "x", BlockLAN: block})
+		o.Config.Labels = nil // A live orchestrator must ignore it.
+		o.HostConfig.Binds = []string{file + ":/home/runner/actions-runner/run.sh:ro"}
+		c, err := e.api.ContainerCreate(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = e.api.ContainerRemove(context.Background(), c.ID, client.ContainerRemoveOptions{Force: true})
+		})
+		if _, err := e.api.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		return c.ID
+	}
+	peer := run("gr-integration-peer", false, "node -e 'require(\"http\").createServer((q,r)=>r.end()).listen(8000)' & hostname -I; sleep 90\n")
+	var address string
+	for address == "" && ctx.Err() == nil {
+		time.Sleep(time.Second)
+		_, tail, _ := e.Result(ctx, peer, 20)
+		for _, f := range strings.Fields(tail) {
+			if strings.Count(f, ".") == 3 {
+				address = f
+			}
+		}
+	}
+	const probe = `
+p() { timeout 5 bash -c "</dev/tcp/$1/$2" 2>/dev/null && echo "$3=open" || echo "$3=closed"; }
+p ADDRESS 8000 peer
+p github.com 443 internet
+sudo ip route flush type unreachable
+sudo ip route add ADDRESS/32 dev eth0
+p ADDRESS 8000 peer-after-escape
+echo "user=$(id -un) home=$HOME"
+echo "sudo=$(sudo id -un)"
+`
+	for _, block := range []bool{false, true} {
+		id := run("gr-integration-probe", block, strings.ReplaceAll(probe, "ADDRESS", address))
+		wait := e.api.ContainerWait(ctx, id, client.ContainerWaitOptions{})
+		select {
+		case <-wait.Result:
+		case err := <-wait.Error:
+			t.Fatal(err)
+		}
+		_, tail, err := e.Result(ctx, id, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		peer := map[bool]string{false: "open", true: "closed"}[block]
+		for _, want := range []string{"peer=" + peer, "peer-after-escape=" + peer, "internet=open", "user=runner home=/home/runner", "sudo=root"} {
+			if !strings.Contains(tail, want) {
+				t.Errorf("block=%v: want %q in:\n%s", block, want, tail)
+			}
+		}
+		_, _ = e.api.ContainerRemove(ctx, id, client.ContainerRemoveOptions{Force: true})
+	}
+}

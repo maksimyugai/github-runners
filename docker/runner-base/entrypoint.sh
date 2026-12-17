@@ -1,6 +1,39 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# With BLOCK_LAN the orchestrator starts this script as root with NET_ADMIN.
+# Close the routes to private networks, then continue as the runner user with
+# NET_ADMIN removed for good: it leaves the bounding set, so not even a job's
+# sudo gets it back. `exec` leaves no process behind that still has it.
+if [[ -n "${BLOCK_LAN:-}" ]]; then
+  if ((EUID != 0)); then
+    echo "BLOCK_LAN needs a start as root with NET_ADMIN" >&2
+    exit 1
+  fi
+  read -r _ _ gateway _ device _ < <(ip -4 route show default)
+  # Only the gateway stays reachable on the container network itself, not
+  # other jobs' containers.
+  ip route add "${gateway}/32" dev "${device}"
+  while read -r subnet _; do
+    ip route del "${subnet}" dev "${device}"
+  done < <(ip -4 route show dev "${device}" proto kernel)
+  for subnet in 10.0.0.0/8 100.64.0.0/10 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16; do
+    ip route add unreachable "${subnet}"
+  done
+  if [[ -n "$(ip -6 route show default)" ]]; then
+    ip -6 route add unreachable fc00::/7
+  fi
+
+  groups="$(id -G runner | tr ' ' ',')"
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    groups+=",$(stat -c %g "${DOCKER_HOST#unix://}")"
+  fi
+  unset BLOCK_LAN
+  export HOME=/home/runner
+  exec setpriv --reuid runner --regid runner --groups "${groups}" \
+    --inh-caps=-net_admin --bounding-set=-net_admin "$0" "$@"
+fi
+
 if [[ -z "${JIT_CONFIG:-}" ]]; then
   echo "JIT_CONFIG env var is required" >&2
   exit 1

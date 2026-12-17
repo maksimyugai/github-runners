@@ -45,6 +45,8 @@ type Config struct {
 	MemoryBytes int64
 	CPUs        int
 	MaxLifetime time.Duration
+	// BlockLAN keeps runners from reaching private networks.
+	BlockLAN bool
 	// TelegramToken and TelegramChat select where alerts go. Both are empty if
 	// there are none.
 	TelegramToken, TelegramChat string
@@ -115,6 +117,13 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("RUNNER_CPUS must be a positive number, got %q", v))
 		}
 		cfg.CPUs = n
+	}
+	if v := getenv("RUNNER_BLOCK_LAN"); v != "" {
+		block, err := strconv.ParseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("RUNNER_BLOCK_LAN must be true or false, got %q", v))
+		}
+		cfg.BlockLAN = block
 	}
 	if v := getenv("RUNNER_MAX_LIFETIME"); v != "" {
 		d, err := time.ParseDuration(v)

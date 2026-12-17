@@ -393,12 +393,12 @@ func TestStuckCreatedContainerIsRemoved(t *testing.T) {
 func TestRunnerIsStoppedAfterItsLifetime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e, s := &fakeEngine{}, newFakeSet(1)
-		defer startWith(t, config.Config{MaxLifetime: time.Hour, MemoryBytes: 1 << 30, CPUs: 2}, e, 1, s)()
+		defer startWith(t, config.Config{MaxLifetime: time.Hour, MemoryBytes: 1 << 30, CPUs: 2, BlockLAN: true}, e, 1, s)()
 		after(59 * time.Minute)
 		if e.count() != 1 {
 			t.Fatal("stopped before the limit")
 		}
-		if got := e.spec(0); got.MemoryBytes != 1<<30 || got.CPUs != 2 {
+		if got := e.spec(0); got.MemoryBytes != 1<<30 || got.CPUs != 2 || !got.BlockLAN {
 			t.Errorf("limits not passed on: %+v", got)
 		}
 		after(2 * time.Minute)

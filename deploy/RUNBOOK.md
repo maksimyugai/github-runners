@@ -146,6 +146,13 @@ the private one.
    someone notices. They do not cover containers that a `docker` tier job starts
    itself. When a runner is stopped for its lifetime, the log says so, and GitHub
    marks the job as failed after some minutes.
+   `RUNNER_BLOCK_LAN=true` closes the private address ranges for runners: the
+   local network, other runners, and the host. The internet stays reachable,
+   because DNS uses public resolvers. The entrypoint sets this up with
+   `NET_ADMIN` before the job starts and gives that right up for good, so a job
+   cannot undo it with `sudo`. If it fails, the runner does not start. Containers
+   that a `docker` tier job starts are not restricted. Update the runner images
+   before you turn it on: with older ones, no job runs.
 4. Point the stack at your container engine. Copy `deploy/.env.example` to
    `deploy/.env` and set `HOST_DOCKER_SOCKET_PATH` to the same value there (for
    the orchestrator's own mount) and in `orchestrator-go.env` (for `docker` tier

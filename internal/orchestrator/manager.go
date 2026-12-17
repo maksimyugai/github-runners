@@ -93,6 +93,7 @@ type Manager struct {
 	memory     int64
 	cpus       int
 	lifetime   time.Duration
+	blockLAN   bool
 	wake       chan struct{}
 
 	mu    sync.Mutex
@@ -109,8 +110,9 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 		containers: c, private: private, alerts: a,
 		socketPath: cfg.HostSocketPath, socketGID: socketGID,
 		memory: cfg.MemoryBytes, cpus: cfg.CPUs, lifetime: cfg.MaxLifetime,
-		wake:  make(chan struct{}, 1),
-		pools: map[budget.Key]*pool{}, exited: map[string]bool{},
+		blockLAN: cfg.BlockLAN,
+		wake:     make(chan struct{}, 1),
+		pools:    map[budget.Key]*pool{}, exited: map[string]bool{},
 	}
 	for name, tier := range cfg.Tiers {
 		m.limits.Tier[name] = tier.Max
@@ -362,7 +364,7 @@ func (m *Manager) start(ctx context.Context, p *pool) {
 	s := runner.Spec{
 		Name: runnerName(p.repo.Name), Image: p.tier.Image,
 		Repo: p.key.Repo, Tier: p.key.Tier,
-		Private: m.private(ctx, p.repo), MemoryBytes: m.memory, CPUs: m.cpus,
+		Private: m.private(ctx, p.repo), MemoryBytes: m.memory, CPUs: m.cpus, BlockLAN: m.blockLAN,
 	}
 	workFolder := "_work"
 	if p.tier.UseSocket {

@@ -26,6 +26,8 @@ type Spec struct {
 	// MemoryBytes and CPUs are limits, or 0 for none.
 	MemoryBytes int64
 	CPUs        int
+	// BlockLAN keeps the runner from reaching private networks.
+	BlockLAN bool
 
 	// SocketPath is the host's container engine socket. It is mounted at the
 	// same path in the container, because the host engine resolves the paths
@@ -65,6 +67,13 @@ func options(s Spec) client.ContainerCreateOptions {
 	if s.MemoryBytes > 0 {
 		host.Memory = s.MemoryBytes
 		host.MemorySwap = s.MemoryBytes // No swap, which would slow the whole host down.
+	}
+	if s.BlockLAN {
+		// The entrypoint uses these rights to close the routes, then gives them
+		// up for good before it starts the job.
+		cfg.User = "root"
+		cfg.Env = append(cfg.Env, "BLOCK_LAN=1")
+		host.CapAdd = []string{"NET_ADMIN"}
 	}
 	if s.SocketPath != "" {
 		cfg.Env = append(cfg.Env, "DOCKER_HOST=unix://"+s.SocketPath)
