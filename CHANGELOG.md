@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/maksimyugai/github-runners/compare/v1.1.0...v1.1.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* bump library/ubuntu from 24.04 to 26.04 in /docker/runner-base ([#36](https://github.com/maksimyugai/github-runners/issues/36)) ([0a38396](https://github.com/maksimyugai/github-runners/commit/0a3839694f1a9208d8c1720fb77c980689fa08fe))
+
 ## [1.1.0](https://github.com/maksimyugai/github-runners/compare/v1.0.1...v1.1.0) (2026-12-17)
 
 
