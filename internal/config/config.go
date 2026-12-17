@@ -45,6 +45,9 @@ type Config struct {
 	MemoryBytes int64
 	CPUs        int
 	MaxLifetime time.Duration
+	// TelegramToken and TelegramChat select where alerts go. Both are empty if
+	// there are none.
+	TelegramToken, TelegramChat string
 }
 
 // Load reads and validates the configuration, reporting every problem at once.
@@ -90,11 +93,15 @@ func Load(getenv func(string) string) (Config, error) {
 		},
 		MaxTotal:       limit("MAX_CONCURRENT_TOTAL"),
 		HostSocketPath: getenv("HOST_DOCKER_SOCKET_PATH"),
+		TelegramToken:  getenv("TELEGRAM_BOT_TOKEN"), TelegramChat: getenv("TELEGRAM_CHAT_ID"),
 	}
 	if cfg.HostSocketPath == "" {
 		cfg.HostSocketPath = "/var/run/docker.sock"
 	}
 
+	if (cfg.TelegramToken == "") != (cfg.TelegramChat == "") {
+		errs = append(errs, errors.New("set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or neither"))
+	}
 	if v := getenv("RUNNER_MEMORY_GB"); v != "" {
 		gb, err := strconv.Atoi(v)
 		if err != nil || gb < 1 {

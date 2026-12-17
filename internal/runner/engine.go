@@ -21,6 +21,10 @@ import (
 // host, in the orchestrator, and in the runner.
 const WorkRoot = "/tmp/github-runners-work"
 
+// Heartbeat is a file the service updates while it works. It is in WorkRoot
+// because the host sees that folder too.
+const Heartbeat = WorkRoot + "/heartbeat"
+
 // stopSeconds lets a stopped runner empty its work folder.
 const stopSeconds = 15
 

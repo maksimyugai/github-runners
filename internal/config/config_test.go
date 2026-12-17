@@ -64,12 +64,23 @@ func TestLoadRunnerLimits(t *testing.T) {
 	}
 }
 
+func TestLoadTelegram(t *testing.T) {
+	env := validEnv()
+	env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"] = "1:secret", "-42"
+	got, err := load(env)
+	if err != nil || got.TelegramToken != "1:secret" || got.TelegramChat != "-42" {
+		t.Errorf("token, chat = %q, %q, err = %v", got.TelegramToken, got.TelegramChat, err)
+	}
+}
+
 func TestLoadErrors(t *testing.T) {
 	for _, tt := range []struct{ name, key, value, want string }{
 		{"missing app id", "GITHUB_APP_ID", "", "GITHUB_APP_ID"},
 		{"invalid JSON", "GITHUB_REPOS", "{", "GITHUB_REPOS"},
 		{"zero limit", "TIER_DEPLOY_MAX_CONCURRENT", "0", "TIER_DEPLOY_MAX_CONCURRENT"},
 		{"text limit", "MAX_CONCURRENT_TOTAL", "abc", "MAX_CONCURRENT_TOTAL"},
+		{"telegram token without a chat", "TELEGRAM_BOT_TOKEN", "1:secret", "TELEGRAM_CHAT_ID"},
+		{"telegram chat without a token", "TELEGRAM_CHAT_ID", "7", "TELEGRAM_BOT_TOKEN"},
 		{"zero memory", "RUNNER_MEMORY_GB", "0", "RUNNER_MEMORY_GB"},
 		{"negative cpus", "RUNNER_CPUS", "-1", "RUNNER_CPUS"},
 		{"lifetime without a unit", "RUNNER_MAX_LIFETIME", "2", "RUNNER_MAX_LIFETIME"},

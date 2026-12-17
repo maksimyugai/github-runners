@@ -29,6 +29,32 @@ const (
 	logLines     = 50
 )
 
+// Problems that the operator hears about, and how long they must last. The
+// messages leave the host, so they name repositories but no error details.
+const (
+	noSession      = "No connection to GitHub, jobs do not start"
+	noSessionAfter = 5 * time.Minute
+	cannotStart    = "Cannot start runners, see the log"
+	cannotAfter    = time.Minute
+	noSlot         = "Jobs wait longer than 15 minutes for a free slot"
+	noSlotAfter    = 15 * time.Minute
+	noJob          = "Runners start but run no job, see the log"
+	noJobCount     = 3
+	noEngine       = "The container engine does not respond"
+	noEngineAfter  = time.Minute
+)
+
+// Alerts tells the operator about problems. *alert.Alerts implements it.
+type Alerts interface {
+	// Raise reports a problem to announce if it lasts, and Clear its absence.
+	Raise(kind, subject string, after time.Duration)
+	Clear(kind, subject string)
+	// Note announces a single event.
+	Note(text string)
+	// Alive reports that the service works.
+	Alive()
+}
+
 // Containers runs runner containers. *runner.Engine implements it.
 type Containers interface {
 	Start(ctx context.Context, s runner.Spec) error
@@ -44,6 +70,7 @@ type pool struct {
 	tier config.Tier
 	set  ScaleSet
 	log  *slog.Logger
+	name string // for alerts
 
 	assigned     int
 	waitingSince time.Time
@@ -51,6 +78,7 @@ type pool struct {
 	finished     map[string]time.Time // runners that are gone but whose completion is not reported, until when to count them
 	completed    map[string]bool      // reported completions whose container still exists
 	capacity     int
+	noJob        int           // consecutive runners that ran no job
 	changed      chan struct{} // closed when capacity changes
 }
 
@@ -58,6 +86,7 @@ type pool struct {
 type Manager struct {
 	limits     budget.Limits
 	containers Containers
+	alerts     Alerts
 	private    func(context.Context, config.Repo) bool
 	socketPath string
 	socketGID  string
@@ -74,10 +103,10 @@ type Manager struct {
 
 // NewManager creates a manager. The sets must cover every tier of every
 // repository in cfg.
-func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, private func(context.Context, config.Repo) bool, socketGID string) *Manager {
+func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, private func(context.Context, config.Repo) bool, socketGID string, a Alerts) *Manager {
 	m := &Manager{
 		limits:     budget.Limits{Total: cfg.MaxTotal, Tier: map[string]int{}},
-		containers: c, private: private,
+		containers: c, private: private, alerts: a,
 		socketPath: cfg.HostSocketPath, socketGID: socketGID,
 		memory: cfg.MemoryBytes, cpus: cfg.CPUs, lifetime: cfg.MaxLifetime,
 		wake:  make(chan struct{}, 1),
@@ -92,6 +121,7 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 			m.pools[key] = &pool{
 				key: key, repo: repo, tier: cfg.Tiers[tier], set: sets[key],
 				log:      slog.With("repo", key.Repo, "tier", tier),
+				name:     key.Repo + " (" + tier + ")",
 				finished: map[string]time.Time{}, completed: map[string]bool{},
 				changed: make(chan struct{}),
 			}
@@ -165,9 +195,13 @@ func (m *Manager) reconcile(ctx context.Context) {
 	if err != nil {
 		if ctx.Err() == nil {
 			slog.Error("cannot list containers", "err", err)
+			m.alerts.Raise(noEngine, "host", noEngineAfter)
 		}
 		return
 	}
+
+	m.alerts.Clear(noEngine, "host")
+	m.alerts.Alive()
 
 	starts, remove := m.plan(containers, time.Now())
 	var wg sync.WaitGroup
@@ -236,8 +270,13 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 		s := budget.Pool{Key: key, Assigned: p.assigned, Occupied: occupied[key], Served: served[key] + len(p.finished)}
 		if s.Assigned <= s.Served {
 			p.waitingSince = time.Time{}
-		} else if p.waitingSince.IsZero() {
-			p.waitingSince = now
+			m.alerts.Clear(noSlot, p.name)
+			m.alerts.Clear(cannotStart, p.name)
+		} else {
+			if p.waitingSince.IsZero() {
+				p.waitingSince = now
+			}
+			m.alerts.Raise(noSlot, p.name, noSlotAfter)
 		}
 		s.WaitingSince = p.waitingSince
 		if now.Before(p.retryAt) {
@@ -278,18 +317,42 @@ func (m *Manager) remove(ctx context.Context, c runner.Container) {
 		code, tail, err := m.containers.Result(ctx, c.ID, logLines)
 		// The runner exits with code 0 even if it could not register, so also
 		// report a runner that never ran a job.
-		if err != nil || code != 0 || !strings.Contains(tail, "Running job:") {
+		ranJob := strings.Contains(tail, "Running job:")
+		if err == nil {
+			m.countRun(c, ranJob)
+		}
+		if err != nil || code != 0 || !ranJob {
 			log.Warn("runner failed", "exit_code", code, "log", tail, "err", err)
 		} else {
 			log.Info("runner finished")
 		}
 	case runner.Running:
 		log.Warn("stopping a runner that exceeded its lifetime", "lifetime", m.lifetime.String())
+		m.alerts.Note("⏱️ Stopped a runner of " + c.Repo + " (" + c.Tier + ") after " + m.lifetime.String())
 	default:
 		log.Warn("removing a container that never started")
 	}
 	if err := m.containers.Remove(ctx, c); err != nil {
 		log.Error("cannot remove container", "err", err)
+	}
+}
+
+// countRun watches for runners that keep exiting without a job, such as when
+// they cannot register. A single one is normal: its job may have been canceled.
+func (m *Manager) countRun(c runner.Container, ranJob bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.pools[budget.Key{Repo: c.Repo, Tier: c.Tier}]
+	switch {
+	case p == nil:
+	case ranJob:
+		p.noJob = 0
+		m.alerts.Clear(noJob, p.name)
+	default:
+		p.noJob++
+		if p.noJob >= noJobCount {
+			m.alerts.Raise(noJob, p.name, 0)
+		}
 	}
 }
 
@@ -313,11 +376,13 @@ func (m *Manager) start(ctx context.Context, p *pool) {
 	}
 	if err != nil {
 		p.log.Error("cannot start runner", "runner", s.Name, "err", err)
+		m.alerts.Raise(cannotStart, p.name, cannotAfter)
 		m.mu.Lock()
 		p.retryAt = time.Now().Add(startRetry)
 		m.mu.Unlock()
 		return
 	}
+	m.alerts.Clear(cannotStart, p.name)
 	p.log.Info("runner started", "runner", s.Name)
 }
 

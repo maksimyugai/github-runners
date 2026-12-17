@@ -1,0 +1,8 @@
+[Unit]
+Description=Check that the github-runners orchestrator works
+
+[Service]
+Type=oneshot
+# REPO_DIR is replaced during installation, see deploy/RUNBOOK.md.
+ExecStart=REPO_DIR/scripts/check-service.sh
+StateDirectory=github-runners

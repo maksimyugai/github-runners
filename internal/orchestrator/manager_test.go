@@ -23,6 +23,13 @@ type fakeEngine struct {
 	started    []runner.Spec
 	results    []string
 	failRepo   string
+	listErr    error
+	tail       string
+
+	problems  map[string]time.Time
+	announced map[string]bool
+	notes     []string
+	alive     time.Time
 }
 
 func (f *fakeEngine) Start(_ context.Context, s runner.Spec) error {
@@ -39,6 +46,9 @@ func (f *fakeEngine) Start(_ context.Context, s runner.Spec) error {
 func (f *fakeEngine) List(context.Context) ([]runner.Container, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	var out []runner.Container
 	for _, c := range f.containers {
 		out = append(out, c)
@@ -57,7 +67,7 @@ func (f *fakeEngine) Result(_ context.Context, id string, _ int) (int, string, e
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.results = append(f.results, id)
-	return 0, "", nil
+	return 0, f.tail, nil
 }
 
 func (f *fakeEngine) exit(name string) {
@@ -75,6 +85,44 @@ func (f *fakeEngine) spec(i int) runner.Spec { f.mu.Lock(); defer f.mu.Unlock();
 func (f *fakeEngine) name(i int) string { return f.spec(i).Name }
 
 func (f *fakeEngine) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.containers) }
+
+// The fake engine also records alerts: the problems that exist now, and every
+// one that lasted long enough to be announced.
+func (f *fakeEngine) Raise(kind, _ string, after time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.problems == nil {
+		f.problems, f.announced = map[string]time.Time{}, map[string]bool{}
+	}
+	if _, ok := f.problems[kind]; !ok {
+		f.problems[kind] = time.Now()
+	}
+	if time.Since(f.problems[kind]) >= after {
+		f.announced[kind] = true
+	}
+}
+
+func (f *fakeEngine) Clear(kind, _ string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.problems, kind)
+}
+
+func (f *fakeEngine) Note(text string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notes = append(f.notes, text)
+}
+
+func (f *fakeEngine) Alive() { f.mu.Lock(); defer f.mu.Unlock(); f.alive = time.Now() }
+
+// alerted returns whether a problem exists and whether it was ever announced.
+func (f *fakeEngine) alerted(kind string) (now, ever bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, now = f.problems[kind]
+	return now, f.announced[kind]
+}
 
 type poll struct{ last, capacity int }
 
@@ -195,7 +243,7 @@ func startWith(t *testing.T, cfg config.Config, engine *fakeEngine, limit int, s
 		cfg.Repos = append(cfg.Repos, r)
 		byKey[budget.Key{Repo: r.FullName(), Tier: "general"}] = s
 	}
-	m := NewManager(cfg, engine, byKey, func(context.Context, config.Repo) bool { return true }, "")
+	m := NewManager(cfg, engine, byKey, func(context.Context, config.Repo) bool { return true }, "", engine)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); m.Run(ctx) }()
@@ -357,6 +405,9 @@ func TestRunnerIsStoppedAfterItsLifetime(t *testing.T) {
 		if e.count() != 0 {
 			t.Fatal("still running after the limit")
 		}
+		if len(e.notes) != 1 || !strings.Contains(e.notes[0], "o/a (general)") {
+			t.Errorf("notes = %q", e.notes)
+		}
 		// GitHub still counts the job, but no runner can continue it.
 		after(10 * time.Minute)
 		if e.starts() != 1 {
@@ -432,4 +483,107 @@ func TestRunnerNameFitsGitHubLimit(t *testing.T) {
 	if fmt.Sprint(runnerName("a")) == runnerName("a") {
 		t.Error("names must be unique")
 	}
+}
+
+func TestAlertWhenSessionStaysBroken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e, s := &fakeEngine{}, newFakeSet(0)
+		for range 12 { // About eight minutes of retries.
+			s.openErrs = append(s.openErrs, errors.New("refused"))
+		}
+		defer start(t, e, 1, s)()
+		after(4 * time.Minute)
+		if now, ever := e.alerted(noSession); !now || ever {
+			t.Errorf("after 4 minutes: exists, announced = %v, %v, want true, false", now, ever)
+		}
+		after(16 * time.Minute)
+		if now, ever := e.alerted(noSession); now || !ever {
+			t.Errorf("after recovery: exists, announced = %v, %v, want false, true", now, ever)
+		}
+	})
+}
+
+func TestAlertWhenRunnersCannotStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &fakeEngine{failRepo: "o/a"}
+		defer start(t, e, 1, newFakeSet(1))()
+		after(3 * time.Minute)
+		if _, ever := e.alerted(cannotStart); !ever {
+			t.Error("not announced")
+		}
+		e.mu.Lock()
+		e.failRepo = ""
+		e.mu.Unlock()
+		after(time.Minute)
+		if now, _ := e.alerted(cannotStart); now {
+			t.Error("not cleared after a successful start")
+		}
+	})
+}
+
+func TestAlertWhenJobWaitsForSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &fakeEngine{}
+		s := newFakeSet(2)
+		defer start(t, e, 1, s)()
+		after(14 * time.Minute)
+		if _, ever := e.alerted(noSlot); ever {
+			t.Error("announced too early")
+		}
+		after(2 * time.Minute)
+		if _, ever := e.alerted(noSlot); !ever {
+			t.Error("not announced")
+		}
+		first := e.name(0)
+		s.messages <- message(1, 1, first)
+		e.exit(first)
+		after(10 * time.Second)
+		if now, _ := e.alerted(noSlot); now {
+			t.Error("not cleared after the job got its slot")
+		}
+	})
+}
+
+func TestAlertWhenRunnersRunNoJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &fakeEngine{tail: "cannot register"}
+		defer start(t, e, 1, newFakeSet(1))()
+		after(time.Second)
+		for i := range 3 {
+			if _, ever := e.alerted(noJob); ever {
+				t.Errorf("announced after %d runners", i)
+			}
+			e.exit(e.name(i))
+			after(2 * time.Minute)
+		}
+		if _, ever := e.alerted(noJob); !ever {
+			t.Error("not announced after three runners")
+		}
+		e.mu.Lock()
+		e.tail = "Running job: x"
+		e.mu.Unlock()
+		e.exit(e.name(3))
+		after(5 * time.Second)
+		if now, _ := e.alerted(noJob); now {
+			t.Error("not cleared after a job ran")
+		}
+	})
+}
+
+func TestAlertWhenEngineFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		e := &fakeEngine{listErr: errors.New("no socket")}
+		defer start(t, e, 1, newFakeSet(0))()
+		after(2 * time.Minute)
+		if _, ever := e.alerted(noEngine); !ever || !e.alive.IsZero() {
+			t.Errorf("announced = %v, alive = %v", ever, e.alive)
+		}
+		e.mu.Lock()
+		e.listErr = nil
+		e.mu.Unlock()
+		after(5 * time.Second)
+		if now, _ := e.alerted(noEngine); now || e.alive.IsZero() {
+			t.Errorf("after recovery: exists = %v, alive = %v", now, e.alive)
+		}
+	})
 }

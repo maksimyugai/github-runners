@@ -248,6 +248,45 @@ the private one.
    (`systemctl --user edit github-runners-prune.service`), and read the results
    with `journalctl --user -u github-runners-prune`.
 
+10. Set up alerts in Telegram (optional):
+
+    1. Create a bot with `@BotFather`, and send it any message from the chat that
+       should receive the alerts.
+    2. Find the chat's ID. This keeps the token off the screen and out of the
+       shell history (zsh):
+
+       ```bash
+       read -rs "T?Bot token: "; echo
+       curl -s -K - <<< "url = \"https://api.telegram.org/bot$T/getUpdates\"" \
+         | jq '.result[].message.chat // empty | .id'
+       unset T
+       ```
+
+    3. Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `orchestrator-go.env`,
+       recreate the orchestrator, and send a test message:
+
+       ```bash
+       podman exec github-runners-orchestrator-go /orchestrator test-alert
+       ```
+
+    4. Schedule the check from outside, which notices a stopped, paused, or stuck
+       orchestrator within about ten minutes. From the repository root:
+
+       ```bash
+       sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-check.service \
+         > ~/.config/systemd/user/github-runners-check.service
+       cp deploy/systemd/github-runners-check.timer ~/.config/systemd/user/
+       systemctl --user daemon-reload
+       systemctl --user enable --now github-runners-check.timer
+       ```
+
+    The orchestrator reports a lost connection to GitHub, runners that cannot
+    start or run no job, jobs that wait longer than 15 minutes for a slot, a
+    container engine that does not respond, and runners stopped for their
+    lifetime. It sends one message when a problem lasts and one when it is over.
+    Messages name repositories and tiers but contain no error details, because
+    they pass through Telegram. Nobody reports a host that is off or offline.
+
 ## Serve another repository
 
 1. Install the GitHub App on it.

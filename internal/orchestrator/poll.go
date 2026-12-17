@@ -46,6 +46,7 @@ func (m *Manager) serve(ctx context.Context, p *pool) {
 		if healthy {
 			backoff = minBackoff
 		}
+		m.alerts.Raise(noSession, p.name, noSessionAfter)
 		wait := backoff
 		if errors.Is(err, scaleset.ConflictError) {
 			wait = conflictRetry
@@ -85,6 +86,7 @@ func (m *Manager) session(ctx context.Context, p *pool) (healthy bool, err error
 			return healthy, err
 		}
 		healthy = true
+		m.alerts.Clear(noSession, p.name)
 		if msg == nil {
 			continue
 		}

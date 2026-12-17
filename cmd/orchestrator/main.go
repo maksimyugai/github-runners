@@ -4,6 +4,7 @@
 //
 //	orchestrator                               serve the repositories in GITHUB_REPOS
 //	orchestrator delete-scale-sets owner/repo  stop offering runners to a repository
+//	orchestrator test-alert                    send a test message
 package main
 
 import (
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/maksimyugai/github-runners/internal/alert"
 	"github.com/maksimyugai/github-runners/internal/budget"
 	"github.com/maksimyugai/github-runners/internal/config"
 	"github.com/maksimyugai/github-runners/internal/github"
@@ -47,8 +49,13 @@ func run(ctx context.Context, args []string) error {
 		return serve(ctx, cfg)
 	case len(args) == 2 && args[0] == "delete-scale-sets":
 		return deleteScaleSets(ctx, cfg, args[1])
+	case len(args) == 1 && args[0] == "test-alert":
+		if cfg.TelegramToken == "" {
+			return errors.New("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are not set")
+		}
+		return alert.Telegram(cfg.TelegramToken, cfg.TelegramChat)(ctx, "✅ Alerts work")
 	default:
-		return errors.New("usage: orchestrator [delete-scale-sets owner/repo]")
+		return errors.New("usage: orchestrator [delete-scale-sets owner/repo | test-alert]")
 	}
 }
 
@@ -87,7 +94,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return visibility.Private(ctx, r.Owner, r.Name, r.InstallationID)
 	}
 	slog.Info("serving", "repositories", len(cfg.Repos), "scale_sets", len(sets), "max_total", cfg.MaxTotal)
-	orchestrator.NewManager(cfg, engine, sets, private, socketGID()).Run(ctx)
+	var send alert.Sender
+	if cfg.TelegramToken != "" {
+		send = alert.Telegram(cfg.TelegramToken, cfg.TelegramChat)
+	}
+	alerts := alert.New(send, runner.Heartbeat)
+	go alerts.Run(ctx)
+	orchestrator.NewManager(cfg, engine, sets, private, socketGID(), alerts).Run(ctx)
 	slog.Info("stopped")
 	return nil
 }
