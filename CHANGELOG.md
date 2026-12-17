@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/maksimyugai/github-runners/compare/v1.3.0...v1.4.0) (2026-12-17)
+
+
+### Features
+
+* keep runners from reaching the local network ([#45](https://github.com/maksimyugai/github-runners/issues/45)) ([165b52a](https://github.com/maksimyugai/github-runners/commit/165b52a5ae476fda48ca63f06a66a8c28abb26b5))
+
 ## [1.3.0](https://github.com/maksimyugai/github-runners/compare/v1.2.0...v1.3.0) (2026-12-17)
 
 
