@@ -34,7 +34,21 @@ problem() {
   modified="$(stat -c %Y "${HEARTBEAT}" 2>/dev/null)" || modified=0
   if (($(date +%s) - modified > MAX_AGE_SECONDS)); then
     echo "the orchestrator is running but does not respond"
+    return
   fi
+
+  local images image
+  if ! images="$("${CONTAINER_ENGINE}" container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${CONTAINER}" |
+    sed -nE 's/^IMAGE_RUNNER_(BASE|DOCKER)=//p')"; then
+    echo "the orchestrator's runner image settings could not be read"
+    return
+  fi
+  while IFS= read -r image; do
+    if [[ -n "${image}" ]] && ! "${CONTAINER_ENGINE}" image inspect "${image}" >/dev/null 2>&1; then
+      echo "the configured runner image ${image} is missing"
+      return
+    fi
+  done <<<"${images}"
 }
 
 mkdir -p "${STATE_DIRECTORY}"

@@ -295,25 +295,29 @@ the private one.
     Messages name repositories and tiers but contain no error details, because
     they pass through Telegram. Nobody reports a host that is off or offline.
 
-11. Update to new releases automatically (optional). From the repository root:
+11. Update to new releases automatically (optional). On each laptop, after
+    setting up the orchestrator, run these commands from the checkout it uses:
 
     ```bash
     DRY_RUN=1 ./scripts/update-host.sh   # shows what it would do
-    sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-update.service \
-      > ~/.config/systemd/user/github-runners-update.service
-    cp deploy/systemd/github-runners-update.timer ~/.config/systemd/user/
-    systemctl --user daemon-reload
-    systemctl --user enable --now github-runners-update.timer
+    ./scripts/install-update-timer.sh
     ```
 
-    Every day at 05:00, or after the next start if the host was off, the script
-    looks for a newer release whose images the `Publish images` run built on this
-    host. It waits up to two hours for a moment with no busy runner, then moves
-    this checkout to the release tag, sets the runner image tags in
-    `orchestrator-go.env`, and recreates the orchestrator. Running jobs are not
-    interrupted even if the wait runs out. If not every scale set connects
-    within two minutes, it goes back to the previous version and skips the
-    release until the next one; delete
+    The installer uses this checkout's absolute path and enables the timer
+    for the current user. Rerun it after moving the checkout or changing the
+    schedule in `deploy/systemd/github-runners-update.timer`.
+
+    Every day at 18:00 Asia/Bishkek, or after the next start if the host was
+    off, the script looks for a newer release whose images the `Publish images`
+    run built on this host. It waits up to two hours for a moment with no busy
+    runner, then moves this checkout to the release tag, sets the runner image
+    tags in `orchestrator-go.env`, and recreates the orchestrator. Running jobs are not
+    interrupted even if the wait runs out. Before updating, the script checks
+    that the current orchestrator and runner images are still available for
+    rollback. If the new orchestrator cannot start with its runner images
+    and connect every scale set within two minutes, the script restores the
+    previous checkout and runner image tags and skips the release until
+    the next one. Delete
     `~/.local/state/github-runners/update-failed` to try it again.
 
     It leaves the host alone and reports why in Telegram, once per release,
@@ -330,6 +334,22 @@ the private one.
     ```
 
     Read the results with `journalctl --user -u github-runners-update`.
+
+## Runner outages
+
+GitHub queues jobs whose `runs-on` labels have no available runner and fails
+them after 24 hours. For CI that can run on GitHub-hosted Linux, a workflow
+can offer a manual choice of `runs-on` for a new run, for example with
+`workflow_dispatch` and `ubuntu-latest`. Already queued jobs keep their
+original labels. See [GitHub's routing rules](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#routing-precedence-for-self-hosted-runners).
+
+A service with a fresh heartbeat can still fail to start a job. If it reports
+`no such image`, check the image references used by the running container.
+This can happen when Podman removes a local tag. `podman image inspect`
+shows each image's `NamesHistory`, which can identify an untagged image.
+Restoring the original tag lets the orchestrator retry queued jobs. Use
+`podman untag IMAGE TAG` when removing a test tag. With only the image
+argument Podman removes every tag of that image.
 
 ## Serve another repository
 

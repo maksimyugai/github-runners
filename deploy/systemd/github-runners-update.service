@@ -3,6 +3,6 @@ Description=Update github-runners to the newest release
 
 [Service]
 Type=oneshot
-# REPO_DIR is replaced during installation, see deploy/RUNBOOK.md.
-ExecStart=REPO_DIR/scripts/update-host.sh
+# The installer fills in the absolute checkout path.
+ExecStart=:/bin/bash "REPO_DIR/scripts/update-host.sh"
 StateDirectory=github-runners

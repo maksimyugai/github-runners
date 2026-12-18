@@ -53,7 +53,7 @@ git() { command git -C "${repo_dir}" "$@"; }
 report_once() {
   local key="$1" message="$2" file="${STATE_DIRECTORY}/update-reported"
   echo "${message}"
-  if [[ "$(cat "${file}" 2>/dev/null)" != "${key}" ]]; then
+  if [[ -z "${DRY_RUN}" && "$(cat "${file}" 2>/dev/null)" != "${key}" ]]; then
     telegram_send "${message}"
     echo "${key}" >"${file}"
   fi
@@ -61,8 +61,10 @@ report_once() {
 
 running_tag() {
   local image
-  image="$(engine container inspect --format '{{.ImageName}}' "${CONTAINER}" 2>/dev/null)" || return 0
-  echo "${image##*:}"
+  image="$(engine container inspect --format '{{if .State.Running}}{{.ImageName}}{{end}}' "${CONTAINER}" 2>/dev/null)" || return 0
+  if [[ "${image}" == "${IMAGE_PREFIX}orchestrator-go:"* ]]; then
+    echo "${image##*:}"
+  fi
 }
 
 # The status file is fresh if the orchestrator wrote it in the last minute.
@@ -83,10 +85,12 @@ recreate() {
 
 # Waits until the orchestrator runs the version and every scale set connected.
 healthy() {
-  local version="$1" since="$2" deadline=$((SECONDS + VERIFY_SECONDS)) modified
+  local version="$1" since="$2" base="$3" docker="$4"
+  local deadline=$((SECONDS + VERIFY_SECONDS)) modified
   while ((SECONDS < deadline)); do
     sleep 5
     [[ "$(running_tag)" == "${version}" ]] || continue
+    engine image exists "${base}" && engine image exists "${docker}" || continue
     modified="$(stat -c %Y "${STATUS_FILE}" 2>/dev/null)" || continue
     ((modified > since)) || continue
     if jq -e '(.pools | length) > 0 and all(.pools[]; .connected)' "${STATUS_FILE}" >/dev/null; then
@@ -96,10 +100,37 @@ healthy() {
   return 1
 }
 
-# Points the runner images that use a release tag at the version. Other tags,
-# such as a local build or latest, stay as they are.
+# Changes only settings whose existing value is the expected one. Configuring
+# a custom runner image leaves it in place during both upgrade and rollback.
 set_runner_images() {
-  sed -i -E "s#^(IMAGE_RUNNER_(BASE|DOCKER)=${IMAGE_PREFIX//./\\.}runner-(base|docker)):v[0-9]+\.[0-9]+\.[0-9]+\$#\1:$1#" "${ENV_FILE}"
+  local base="$1" docker="$2"
+  local edits=()
+  # A changed reference contains only the standard registry name and a release tag.
+  if [[ "${base}" != "$3" ]]; then
+    edits+=(-e "s|^IMAGE_RUNNER_BASE=${base//./\\.}\$|IMAGE_RUNNER_BASE=$3|")
+  fi
+  if [[ "${docker}" != "$4" ]]; then
+    edits+=(-e "s|^IMAGE_RUNNER_DOCKER=${docker//./\\.}\$|IMAGE_RUNNER_DOCKER=$4|")
+  fi
+  if ((${#edits[@]})); then
+    sed -i "${edits[@]}" "${ENV_FILE}"
+  fi
+}
+
+runner_image_for() {
+  local configured="$1" name="$2" version="$3"
+  local prefix="${IMAGE_PREFIX}runner-${name}:" tag="${configured##*:}"
+  if [[ "${configured}" == "${prefix}"* && "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "${prefix}${version}"
+  else
+    echo "${configured}"
+  fi
+}
+
+checkout_ready() {
+  [[ "$(git symbolic-ref --quiet --short HEAD)" == "main" ]] &&
+    [[ -z "$(git status --porcelain --untracked-files=no)" ]] &&
+    git merge-base --is-ancestor HEAD "$1"
 }
 
 main() {
@@ -117,7 +148,8 @@ main() {
     return 0
   fi
   git fetch --quiet --tags origin
-  latest="$(git tag --list 'v*' --merged origin/main --sort=-v:refname | head -1)"
+  latest="$(git tag --list 'v*' --merged origin/main --sort=-v:refname |
+    awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
   if [[ -z "${latest}" || "$(printf '%s\n' "${current}" "${latest}" | sort -V | tail -1)" == "${current}" ]]; then
     echo "${current} is the newest release."
     return 0
@@ -139,13 +171,11 @@ main() {
     fi
   done
 
-  if [[ "$(git symbolic-ref --quiet --short HEAD)" != "main" ]] ||
-    [[ -n "$(git status --porcelain --untracked-files=no)" ]] ||
-    ! git merge-base --is-ancestor HEAD "${latest}"; then
+  if ! checkout_ready "${latest}"; then
     report_once "${latest}" "⚠️ Cannot update to ${latest}: the checkout in ${repo_dir} is not on main, has changes, or has commits that the release lacks."
     return 0
   fi
-  if [[ -n "$(sed -n 's/^ORCHESTRATOR_TAG=//p' "${repo_dir}/deploy/.env" 2>/dev/null)" ]]; then
+  if [[ -n "${ORCHESTRATOR_TAG:-}" || -n "$(sed -n 's/^ORCHESTRATOR_TAG=//p' "${repo_dir}/deploy/.env" 2>/dev/null)" ]]; then
     report_once "${latest}" "⚠️ Cannot update to ${latest}: ORCHESTRATOR_TAG in deploy/.env pins the orchestrator."
     return 0
   fi
@@ -171,6 +201,24 @@ main() {
     sleep 60
   done
 
+  # Recheck live state after waiting for idle. Keep the prior image references
+  # exactly, since the runner tags can differ from the orchestrator's tag.
+  local old_base old_docker new_base new_docker image
+  if [[ "$(running_tag)" != "${current}" ]] || ! checkout_ready "${latest}"; then
+    echo "The service or checkout changed while waiting, leaving it alone."
+    return 0
+  fi
+  old_base="$(sed -n 's/^IMAGE_RUNNER_BASE=//p' "${ENV_FILE}" | tail -1)"
+  old_docker="$(sed -n 's/^IMAGE_RUNNER_DOCKER=//p' "${ENV_FILE}" | tail -1)"
+  new_base="$(runner_image_for "${old_base}" base "${latest}")"
+  new_docker="$(runner_image_for "${old_docker}" docker "${latest}")"
+  for image in "${IMAGE_PREFIX}orchestrator-go:${current}" "${old_base}" "${old_docker}"; do
+    if [[ -z "${image}" ]] || ! engine image exists "${image}"; then
+      report_once "${latest}" "⚠️ Cannot update to ${latest}: the image ${image:-for a runner} is missing, so the current setup cannot be restored."
+      return 0
+    fi
+  done
+
   if [[ -n "${DRY_RUN}" ]]; then
     echo "Would update from ${current} to ${latest}."
     return 0
@@ -180,19 +228,19 @@ main() {
   local old_head start
   old_head="$(git rev-parse HEAD)"
   git merge --quiet --ff-only "${latest}"
-  set_runner_images "${latest}"
   # The old orchestrator may write the status file until it is gone.
-  if recreate && start="$(date +%s)" && healthy "${latest}" "${start}"; then
+  if set_runner_images "${old_base}" "${old_docker}" "${new_base}" "${new_docker}" &&
+    recreate && start="$(date +%s)" && healthy "${latest}" "${start}" "${new_base}" "${new_docker}"; then
     echo "Updated to ${latest}."
     telegram_send "✅ Updated to ${latest}"
     return 0
   fi
 
   echo "${latest} did not start, going back to ${current}." >&2
-  git reset --quiet --hard "${old_head}"
-  set_runner_images "${current}"
   echo "${latest}" >"${STATE_DIRECTORY}/update-failed"
-  if recreate && start="$(date +%s)" && healthy "${current}" "${start}"; then
+  if git reset --quiet --keep "${old_head}" &&
+    set_runner_images "${new_base}" "${new_docker}" "${old_base}" "${old_docker}" &&
+    recreate && start="$(date +%s)" && healthy "${current}" "${start}" "${old_base}" "${old_docker}"; then
     report_once "${latest}" "⚠️ ${latest} did not start, so the host went back to ${current}. Update by hand to see why."
   else
     report_once "${latest}" "🚨 ${latest} did not start, and going back to ${current} did not work either. Jobs do not run."
