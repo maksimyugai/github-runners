@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.5.0](https://github.com/maksimyugai/github-runners/compare/v1.4.2...v1.5.0) (2026-12-18)
+
+
+### Features
+
+* update the host to new releases automatically ([#56](https://github.com/maksimyugai/github-runners/issues/56)) ([e36a6d3](https://github.com/maksimyugai/github-runners/commit/e36a6d3ab8ba9aae6cc4cb46b47af71021a3c7e3))
+
+
+### Bug Fixes
+
+* leave out the empty table when every scale set is idle ([#53](https://github.com/maksimyugai/github-runners/issues/53)) ([c789d14](https://github.com/maksimyugai/github-runners/commit/c789d141fbc12ac8ab73607b7e1e0653e187e402))
+
 ## [1.4.2](https://github.com/maksimyugai/github-runners/compare/v1.4.1...v1.4.2) (2026-12-18)
 
 
