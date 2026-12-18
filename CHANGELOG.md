@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/maksimyugai/github-runners/compare/v1.4.0...v1.4.1) (2026-12-18)
+
+
+### Features
+
+* add a status command ([#47](https://github.com/maksimyugai/github-runners/issues/47)) ([1986c82](https://github.com/maksimyugai/github-runners/commit/1986c825d2aa412aaa8d1fcc9ec7f07e8ff96b0a))
+
 ## [1.4.0](https://github.com/maksimyugai/github-runners/compare/v1.3.0...v1.4.0) (2026-12-17)
 
 
