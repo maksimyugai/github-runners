@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/maksimyugai/github-runners/compare/v1.4.1...v1.4.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* show scale sets as connected once their session opens ([#50](https://github.com/maksimyugai/github-runners/issues/50)) ([2bf851b](https://github.com/maksimyugai/github-runners/commit/2bf851b400c9de05f478951d66bdd343449ea6d3))
+
 ## [1.4.1](https://github.com/maksimyugai/github-runners/compare/v1.4.0...v1.4.1) (2026-12-18)
 
 
