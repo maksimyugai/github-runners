@@ -126,3 +126,22 @@ func TestStatusConnectedBeforeFirstMessage(t *testing.T) {
 		}
 	})
 }
+
+func TestPrintStatusAllIdle(t *testing.T) {
+	s := example()
+	for i := range s.Pools {
+		s.Pools[i] = PoolStatus{Repo: s.Pools[i].Repo, Tier: s.Pools[i].Tier, Connected: true}
+	}
+	s.Total.Used, s.Tiers[1].Used = 0, 0
+	var out strings.Builder
+	if err := PrintStatus(&out, s, at, false); err != nil {
+		t.Fatal(err)
+	}
+	want := `Runners: 0 of 12 (deploy 0/2, general 0/7)
+
+3 idle scale sets not shown, see --all.
+`
+	if out.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
+	}
+}

@@ -122,8 +122,7 @@ func PrintStatus(w io.Writer, s Status, now time.Time, all bool) error {
 	}
 	fmt.Fprintf(w, "Runners: %d of %d (%s)\n", s.Total.Used, s.Total.Limit, strings.Join(tiers, ", "))
 
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "\nREPOSITORY\tTIER\tRUNNING\tWAITING\tGITHUB")
+	var rows []string
 	hidden := 0
 	for _, p := range s.Pools {
 		if !all && p.Connected && p.Runners == 0 && p.Waiting == 0 {
@@ -138,10 +137,17 @@ func PrintStatus(w io.Writer, s Status, now time.Time, all bool) error {
 		if !p.Connected {
 			connection = "NOT CONNECTED"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\n", p.Repo, p.Tier, p.Runners, waiting, connection)
+		rows = append(rows, fmt.Sprintf("%s\t%s\t%d\t%s\t%s\n", p.Repo, p.Tier, p.Runners, waiting, connection))
 	}
-	if err := tw.Flush(); err != nil {
-		return err
+	if len(rows) > 0 {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "\nREPOSITORY\tTIER\tRUNNING\tWAITING\tGITHUB")
+		for _, row := range rows {
+			fmt.Fprint(tw, row)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
 	}
 	if hidden > 0 {
 		_, err := fmt.Fprintf(w, "\n%d idle scale sets not shown, see --all.\n", hidden)
