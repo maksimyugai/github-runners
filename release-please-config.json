@@ -8,8 +8,7 @@
           "type": "generic",
           "path": "deploy/docker-compose.scaleset.yml"
         }
-      ],
-      "release-as": "1.4.1"
+      ]
     }
   }
 }

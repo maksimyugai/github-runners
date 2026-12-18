@@ -84,6 +84,7 @@ func (m *Manager) session(ctx context.Context, p *pool) (healthy bool, err error
 		}
 	}()
 	p.log.Info("session opened")
+	m.setConnected(p, true)
 	m.record(p, s.Session().Statistics, nil)
 
 	last := 0
@@ -94,7 +95,6 @@ func (m *Manager) session(ctx context.Context, p *pool) (healthy bool, err error
 		}
 		healthy = true
 		m.alerts.Clear(noSession, p.name)
-		m.setConnected(p, true)
 		if msg == nil {
 			continue
 		}

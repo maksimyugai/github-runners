@@ -109,3 +109,20 @@ func TestManagerWritesStatus(t *testing.T) {
 		}
 	})
 }
+
+// An idle scale set waits about 50 seconds for its first message.
+func TestStatusConnectedBeforeFirstMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "status.json")
+		stop := startWith(t, config.Config{}, &fakeEngine{}, 1, path, newFakeSet(0))
+		defer stop()
+		after(3 * time.Second)
+		got, err := ReadStatus(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Pools) != 1 || !got.Pools[0].Connected {
+			t.Errorf("pools = %+v", got.Pools)
+		}
+	})
+}
