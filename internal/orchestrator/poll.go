@@ -47,6 +47,7 @@ func (m *Manager) serve(ctx context.Context, p *pool) {
 			backoff = minBackoff
 		}
 		m.alerts.Raise(noSession, p.name, noSessionAfter)
+		m.setConnected(p, false)
 		wait := backoff
 		if errors.Is(err, scaleset.ConflictError) {
 			wait = conflictRetry
@@ -60,6 +61,12 @@ func (m *Manager) serve(ctx context.Context, p *pool) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+func (m *Manager) setConnected(p *pool, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p.connected = ok
 }
 
 // session opens a session and polls it until an error. It reports whether any
@@ -87,6 +94,7 @@ func (m *Manager) session(ctx context.Context, p *pool) (healthy bool, err error
 		}
 		healthy = true
 		m.alerts.Clear(noSession, p.name)
+		m.setConnected(p, true)
 		if msg == nil {
 			continue
 		}

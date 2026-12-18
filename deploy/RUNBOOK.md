@@ -315,6 +315,18 @@ owner/repo`.
 `podman kill`. GitHub drops the old session after about a minute. If it
 continues for longer, a second orchestrator is serving the same repository.
 
+## See what the service is doing
+
+```bash
+podman exec github-runners-orchestrator-go /orchestrator status         # busy and broken scale sets
+podman exec github-runners-orchestrator-go /orchestrator status --all   # every scale set
+```
+
+It shows the used runner slots per tier and, for each scale set, its running
+runners, the jobs that wait for one, and whether its connection to GitHub works.
+The service updates this every few seconds in `/tmp/github-runners-work/status.json`.
+A warning at the top means it stopped updating it.
+
 ## Troubleshooting
 
 - **The log shows errors opening a session or finding a scale set**: check that

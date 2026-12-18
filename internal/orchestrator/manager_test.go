@@ -227,10 +227,10 @@ func message(id, assigned int, completed ...string) *scaleset.RunnerScaleSetMess
 // start runs a manager with one general pool per set, named o/a, o/b, and so on.
 func start(t *testing.T, engine *fakeEngine, limit int, sets ...*fakeSet) (stop func()) {
 	t.Helper()
-	return startWith(t, config.Config{}, engine, limit, sets...)
+	return startWith(t, config.Config{}, engine, limit, "", sets...)
 }
 
-func startWith(t *testing.T, cfg config.Config, engine *fakeEngine, limit int, sets ...*fakeSet) (stop func()) {
+func startWith(t *testing.T, cfg config.Config, engine *fakeEngine, limit int, statusFile string, sets ...*fakeSet) (stop func()) {
 	t.Helper()
 	if engine.containers == nil {
 		engine.containers = map[string]runner.Container{}
@@ -244,6 +244,7 @@ func startWith(t *testing.T, cfg config.Config, engine *fakeEngine, limit int, s
 		byKey[budget.Key{Repo: r.FullName(), Tier: "general"}] = s
 	}
 	m := NewManager(cfg, engine, byKey, func(context.Context, config.Repo) bool { return true }, "", engine)
+	m.WriteStatusTo(statusFile)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); m.Run(ctx) }()
@@ -393,7 +394,7 @@ func TestStuckCreatedContainerIsRemoved(t *testing.T) {
 func TestRunnerIsStoppedAfterItsLifetime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		e, s := &fakeEngine{}, newFakeSet(1)
-		defer startWith(t, config.Config{MaxLifetime: time.Hour, MemoryBytes: 1 << 30, CPUs: 2, BlockLAN: true}, e, 1, s)()
+		defer startWith(t, config.Config{MaxLifetime: time.Hour, MemoryBytes: 1 << 30, CPUs: 2, BlockLAN: true}, e, 1, "", s)()
 		after(59 * time.Minute)
 		if e.count() != 1 {
 			t.Fatal("stopped before the limit")

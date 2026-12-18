@@ -25,6 +25,9 @@ const WorkRoot = "/tmp/github-runners-work"
 // because the host sees that folder too.
 const Heartbeat = WorkRoot + "/heartbeat"
 
+// StatusFile is where the service describes what it is doing.
+const StatusFile = WorkRoot + "/status.json"
+
 // stopSeconds lets a stopped runner empty its work folder.
 const stopSeconds = 15
 

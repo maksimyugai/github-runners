@@ -4,8 +4,12 @@
   "packages": {
     ".": {
       "extra-files": [
-        { "type": "generic", "path": "deploy/docker-compose.scaleset.yml" }
-      ]
+        {
+          "type": "generic",
+          "path": "deploy/docker-compose.scaleset.yml"
+        }
+      ],
+      "release-as": "1.4.1"
     }
   }
 }

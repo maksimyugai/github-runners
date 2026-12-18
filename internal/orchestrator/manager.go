@@ -79,6 +79,7 @@ type pool struct {
 	completed    map[string]bool      // reported completions whose container still exists
 	capacity     int
 	noJob        int           // consecutive runners that ran no job
+	connected    bool          // whether the session works
 	changed      chan struct{} // closed when capacity changes
 }
 
@@ -95,9 +96,12 @@ type Manager struct {
 	lifetime   time.Duration
 	blockLAN   bool
 	wake       chan struct{}
+	// statusFile receives a Status after each look at the containers, if set.
+	statusFile string
 
-	mu    sync.Mutex
-	pools map[budget.Key]*pool
+	mu     sync.Mutex
+	status Status
+	pools  map[budget.Key]*pool
 	// exited holds containers already handled, in case removing one fails.
 	exited map[string]bool
 }
@@ -131,6 +135,10 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 	}
 	return m
 }
+
+// WriteStatusTo makes the manager keep a Status in the file, for the status
+// command.
+func (m *Manager) WriteStatusTo(path string) { m.statusFile = path }
 
 // Run serves jobs until ctx is canceled. Runners keep running after it
 // returns, and the next process adopts them.
@@ -206,6 +214,14 @@ func (m *Manager) reconcile(ctx context.Context) {
 	m.alerts.Alive()
 
 	starts, remove := m.plan(containers, time.Now())
+	if m.statusFile != "" {
+		m.mu.Lock()
+		s := m.status
+		m.mu.Unlock()
+		if err := WriteStatus(m.statusFile, s); err != nil {
+			slog.Warn("cannot write status", "err", err)
+		}
+	}
 	var wg sync.WaitGroup
 	for _, c := range remove {
 		wg.Go(func() { m.remove(ctx, c) })
@@ -291,6 +307,12 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 			states = append(states, budget.Pool{Key: key, Assigned: n, Occupied: n, Served: n})
 		}
 	}
+
+	connected := map[budget.Key]bool{}
+	for key, p := range m.pools {
+		connected[key] = p.connected
+	}
+	m.status = status(m.limits, states, connected, now)
 
 	keys, capacity := budget.Allocate(m.limits, states)
 	for _, key := range keys {
