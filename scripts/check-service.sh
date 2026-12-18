@@ -13,9 +13,8 @@ STATE_DIRECTORY="${STATE_DIRECTORY:-${XDG_STATE_HOME:-${HOME}/.local/state}/gith
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${ENV_FILE:-${repo_dir}/deploy/orchestrator-go.env}"
 
-setting() { sed -n "s/^$1=//p" "${ENV_FILE}" | tail -1; }
-token="$(setting TELEGRAM_BOT_TOKEN)"
-chat="$(setting TELEGRAM_CHAT_ID)"
+# shellcheck source=scripts/telegram.sh
+source "${repo_dir}/scripts/telegram.sh"
 
 if [[ -z "${CONTAINER_ENGINE:-}" ]]; then
   CONTAINER_ENGINE="$(command -v podman || command -v docker)" || {
@@ -38,18 +37,6 @@ problem() {
   fi
 }
 
-# The URL contains the token, so pass it on stdin and not as an argument.
-send() {
-  if [[ -z "${token}" || -z "${chat}" ]]; then
-    echo "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are not set, sending nothing." >&2
-    return 0
-  fi
-  printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "${token}" |
-    curl --config - --silent --show-error --fail --max-time 15 --output /dev/null \
-      --data-urlencode "chat_id=${chat}" --data-urlencode "text=github-runners
-$1"
-}
-
 mkdir -p "${STATE_DIRECTORY}"
 state_file="${STATE_DIRECTORY}/check-service"
 state="$(cat "${state_file}" 2>/dev/null || echo ok)"
@@ -65,7 +52,7 @@ case "${state}:${now:+failing}" in
     ;;
   suspect:failing)
     echo "${now}"
-    send "⚠️ Jobs do not start: ${now}"
+    telegram_send "⚠️ Jobs do not start: ${now}"
     echo reported >"${state_file}"
     ;;
   reported:failing)
@@ -73,7 +60,7 @@ case "${state}:${now:+failing}" in
     ;;
   reported:)
     echo "works again"
-    send "✅ Resolved: the orchestrator works again"
+    telegram_send "✅ Resolved: the orchestrator works again"
     echo ok >"${state_file}"
     ;;
   *)

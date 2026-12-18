@@ -179,7 +179,8 @@ the private one.
 
    **Update the orchestrator** after merging a release PR and waiting for its
    `Publish images` run: `git pull`, then run the `up` command from step 6. To go
-   back, set `ORCHESTRATOR_TAG=vX.Y.Z` in `deploy/.env` and run it again.
+   back, set `ORCHESTRATOR_TAG=vX.Y.Z` in `deploy/.env` and run it again. Step 11
+   does this every day by itself.
 
    **Refresh preinstalled system packages.** `runner-base` includes the apt
    packages Playwright needs for Chromium. They age with the image, and E2E jobs
@@ -293,6 +294,42 @@ the private one.
     lifetime. It sends one message when a problem lasts and one when it is over.
     Messages name repositories and tiers but contain no error details, because
     they pass through Telegram. Nobody reports a host that is off or offline.
+
+11. Update to new releases automatically (optional). From the repository root:
+
+    ```bash
+    DRY_RUN=1 ./scripts/update-host.sh   # shows what it would do
+    sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-update.service \
+      > ~/.config/systemd/user/github-runners-update.service
+    cp deploy/systemd/github-runners-update.timer ~/.config/systemd/user/
+    systemctl --user daemon-reload
+    systemctl --user enable --now github-runners-update.timer
+    ```
+
+    Every day at 05:00, or after the next start if the host was off, the script
+    looks for a newer release whose images the `Publish images` run built on this
+    host. It waits up to two hours for a moment with no busy runner, then moves
+    this checkout to the release tag, sets the runner image tags in
+    `orchestrator-go.env`, and recreates the orchestrator. Running jobs are not
+    interrupted even if the wait runs out. If not every scale set connects
+    within two minutes, it goes back to the previous version and skips the
+    release until the next one; delete
+    `~/.local/state/github-runners/update-failed` to try it again.
+
+    It leaves the host alone and reports why in Telegram, once per release,
+    when the checkout is not on `main` or has changes, when `ORCHESTRATOR_TAG`
+    in `deploy/.env` pins a version, and for a new major version, which may need
+    new settings. Runner images that do not use a release tag, such as a local
+    build, keep their tag.
+
+    Update by hand at any time:
+
+    ```bash
+    systemctl --user start github-runners-update   # like the timer
+    MAX_WAIT_MINUTES=0 ./scripts/update-host.sh    # right away
+    ```
+
+    Read the results with `journalctl --user -u github-runners-update`.
 
 ## Serve another repository
 

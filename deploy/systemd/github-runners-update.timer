@@ -1,0 +1,11 @@
+[Unit]
+Description=Update github-runners to the newest release every day
+
+[Timer]
+# After the cleanup at 04:00, which keeps the previous images for going back.
+OnCalendar=*-*-* 05:00
+# Run after the next start if the host was off or asleep.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
