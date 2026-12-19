@@ -23,7 +23,6 @@ DRY_RUN="${DRY_RUN:-}"
 MAX_WAIT_MINUTES="${MAX_WAIT_MINUTES:-120}"
 VERIFY_SECONDS="${VERIFY_SECONDS:-120}"
 CONTAINER="${CONTAINER:-github-runners-orchestrator-go}"
-PROJECT="${PROJECT:-github-runners-scaleset}"
 STATUS_FILE="${STATUS_FILE:-/tmp/github-runners-work/status.json}"
 STATE_DIRECTORY="${STATE_DIRECTORY:-${XDG_STATE_HOME:-${HOME}/.local/state}/github-runners}"
 IMAGE_PREFIX="ghcr.io/maksimyugai/github-runners-"
@@ -32,6 +31,8 @@ ENV_FILE="${ENV_FILE:-${repo_dir}/deploy/orchestrator-go.env}"
 
 # shellcheck source=scripts/telegram.sh
 source "${repo_dir}/scripts/telegram.sh"
+# shellcheck source=scripts/recreate.sh
+source "${repo_dir}/scripts/recreate.sh"
 
 for setting in MAX_WAIT_MINUTES VERIFY_SECONDS; do
   if ! [[ "${!setting}" =~ ^[0-9]+$ ]]; then
@@ -76,17 +77,6 @@ status_fresh() {
 
 idle() {
   jq -e '.total.used == 0 and all(.pools[]; .waiting == 0)' "${STATUS_FILE}" >/dev/null
-}
-
-# The container outlives this script, and so must conmon, which supervises it:
-# - With INVOCATION_ID set, Podman leaves conmon in the cgroup of the systemd
-#   unit, where systemd kills it when the script ends. The container then looks
-#   alive, but its output goes nowhere and nothing restarts it.
-# - conmon would inherit the lock and block every later update.
-recreate() {
-  (cd "${repo_dir}/deploy" &&
-    env -u INVOCATION_ID podman-compose -p "${PROJECT}" -f docker-compose.scaleset.yml \
-      up -d --no-build --force-recreate) 9>&-
 }
 
 # Waits until the orchestrator runs the version and every scale set connected.

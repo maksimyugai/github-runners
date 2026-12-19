@@ -278,7 +278,9 @@ the private one.
        ```
 
     4. Schedule the check from outside, which notices a stopped, paused, or stuck
-       orchestrator within about ten minutes. From the repository root:
+       orchestrator within about ten minutes and restarts it unless it is paused
+       (see [Runner outages](#runner-outages)). It also works without Telegram.
+       From the repository root:
 
        ```bash
        sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-check.service \
@@ -336,6 +338,24 @@ the private one.
     Read the results with `journalctl --user -u github-runners-update`.
 
 ## Runner outages
+
+The check that runs every five minutes replaces the orchestrator's container when
+it is stopped, missing, or does not respond twice in a row. It keeps the
+version, and running jobs continue. After three restarts in 24 hours it stops
+trying and asks for help in Telegram. To let it try again, delete
+`~/.local/state/github-runners/restarts`. Change the limit with
+`systemctl --user edit github-runners-check.service` and
+`Environment=MAX_RESTARTS=5`; `0` only reports.
+
+The check also brings back an orchestrator that somebody stopped on purpose. To
+take it out of service, pause it, or stop the check first:
+
+```bash
+podman pause github-runners-orchestrator-go        # podman unpause to continue
+systemctl --user stop github-runners-check.timer   # then podman stop
+```
+
+Read what it did with `journalctl --user -u github-runners-check`.
 
 GitHub queues jobs whose `runs-on` labels have no available runner and fails
 them after 24 hours. For CI that can run on GitHub-hosted Linux, a workflow
