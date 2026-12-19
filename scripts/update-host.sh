@@ -51,11 +51,11 @@ git() { command git -C "${repo_dir}" "$@"; }
 
 # Reports a problem in Telegram once, so a daily run does not repeat it.
 report_once() {
-  local key="$1" message="$2" file="${STATE_DIRECTORY}/update-reported"
+  local message="$1" file="${STATE_DIRECTORY}/update-reported"
   echo "${message}"
-  if [[ -z "${DRY_RUN}" && "$(cat "${file}" 2>/dev/null)" != "${key}" ]]; then
+  if [[ -z "${DRY_RUN}" && "$(cat "${file}" 2>/dev/null)" != "${message}" ]]; then
     telegram_send "${message}"
-    echo "${key}" >"${file}"
+    echo "${message}" >"${file}"
   fi
 }
 
@@ -78,9 +78,15 @@ idle() {
   jq -e '.total.used == 0 and all(.pools[]; .waiting == 0)' "${STATUS_FILE}" >/dev/null
 }
 
+# The container outlives this script, and so must conmon, which supervises it:
+# - With INVOCATION_ID set, Podman leaves conmon in the cgroup of the systemd
+#   unit, where systemd kills it when the script ends. The container then looks
+#   alive, but its output goes nowhere and nothing restarts it.
+# - conmon would inherit the lock and block every later update.
 recreate() {
   (cd "${repo_dir}/deploy" &&
-    podman-compose -p "${PROJECT}" -f docker-compose.scaleset.yml up -d --no-build --force-recreate)
+    env -u INVOCATION_ID podman-compose -p "${PROJECT}" -f docker-compose.scaleset.yml \
+      up -d --no-build --force-recreate) 9>&-
 }
 
 # Waits until the orchestrator runs the version and every scale set connected.
@@ -159,7 +165,7 @@ main() {
     return 0
   fi
   if [[ "${latest%%.*}" != "${current%%.*}" ]]; then
-    report_once "${latest}" "ℹ️ ${latest} is out. It is a new major version, so update by hand after reading its release notes."
+    report_once "ℹ️ ${latest} is out. It is a new major version, so update by hand after reading its release notes."
     return 0
   fi
 
@@ -172,11 +178,11 @@ main() {
   done
 
   if ! checkout_ready "${latest}"; then
-    report_once "${latest}" "⚠️ Cannot update to ${latest}: the checkout in ${repo_dir} is not on main, has changes, or has commits that the release lacks."
+    report_once "⚠️ Cannot update to ${latest}: the checkout in ${repo_dir} is not on main, has changes, or has commits that the release lacks."
     return 0
   fi
   if [[ -n "${ORCHESTRATOR_TAG:-}" || -n "$(sed -n 's/^ORCHESTRATOR_TAG=//p' "${repo_dir}/deploy/.env" 2>/dev/null)" ]]; then
-    report_once "${latest}" "⚠️ Cannot update to ${latest}: ORCHESTRATOR_TAG in deploy/.env pins the orchestrator."
+    report_once "⚠️ Cannot update to ${latest}: ORCHESTRATOR_TAG in deploy/.env pins the orchestrator."
     return 0
   fi
 
@@ -214,7 +220,7 @@ main() {
   new_docker="$(runner_image_for "${old_docker}" docker "${latest}")"
   for image in "${IMAGE_PREFIX}orchestrator-go:${current}" "${old_base}" "${old_docker}"; do
     if [[ -z "${image}" ]] || ! engine image exists "${image}"; then
-      report_once "${latest}" "⚠️ Cannot update to ${latest}: the image ${image:-for a runner} is missing, so the current setup cannot be restored."
+      report_once "⚠️ Cannot update to ${latest}: the image ${image:-for a runner} is missing, so the current setup cannot be restored."
       return 0
     fi
   done
@@ -241,9 +247,9 @@ main() {
   if git reset --quiet --keep "${old_head}" &&
     set_runner_images "${new_base}" "${new_docker}" "${old_base}" "${old_docker}" &&
     recreate && start="$(date +%s)" && healthy "${current}" "${start}" "${old_base}" "${old_docker}"; then
-    report_once "${latest}" "⚠️ ${latest} did not start, so the host went back to ${current}. Update by hand to see why."
+    report_once "⚠️ ${latest} did not start, so the host went back to ${current}. Update by hand to see why."
   else
-    report_once "${latest}" "🚨 ${latest} did not start, and going back to ${current} did not work either. Jobs do not run."
+    report_once "🚨 ${latest} did not start, and going back to ${current} did not work either. Jobs do not run."
   fi
   return 1
 }
