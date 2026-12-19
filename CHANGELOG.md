@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.1](https://github.com/maksimyugai/github-runners/compare/v1.5.0...v1.5.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* keep the container monitor alive after an automatic update ([#59](https://github.com/maksimyugai/github-runners/issues/59)) ([90aae33](https://github.com/maksimyugai/github-runners/commit/90aae3359515ee9d850784cd65678990daf6bb8d))
+
 ## [1.5.0](https://github.com/maksimyugai/github-runners/compare/v1.4.2...v1.5.0) (2026-12-18)
 
 
