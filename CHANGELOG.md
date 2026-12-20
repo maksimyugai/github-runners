@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/maksimyugai/github-runners/compare/v1.7.1...v1.8.0) (2026-12-20)
+
+
+### Features
+
+* show memory use in the metrics ([#75](https://github.com/maksimyugai/github-runners/issues/75)) ([e07db37](https://github.com/maksimyugai/github-runners/commit/e07db37bd53a69a6c7c4e247ac913f08ceb5b123))
+
 ## [1.7.1](https://github.com/maksimyugai/github-runners/compare/v1.7.0...v1.7.1) (2026-12-20)
 
 
