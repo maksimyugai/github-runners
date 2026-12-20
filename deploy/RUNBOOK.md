@@ -97,6 +97,22 @@ the private one.
 
 ## One-time setup
 
+On a further host, with the GitHub App in place, a script does most of this:
+
+```bash
+git clone https://github.com/maksimyugai/github-runners && cd github-runners
+cp deploy/orchestrator-go.env.example deploy/orchestrator-go.env
+chmod 600 deploy/orchestrator-go.env   # then fill it in, see step 3
+CHECK_ONLY=1 ./scripts/install-host.sh # reports what is missing
+./scripts/install-host.sh
+```
+
+It needs rootless Podman with `podman-compose`, and starts the orchestrator,
+makes it come back after a reboot, and installs the timers of steps 9 to 11.
+Packages at GHCR that are not public need `podman login ghcr.io` with a token
+that has only `read:packages`, also for later updates. The steps below explain
+each part.
+
 1. Create a GitHub App ("shared-runner-orchestrator"):
    - Repository permissions: **Administration: Read and write** (GitHub has no
      narrower permission for self-hosted runner management — the
@@ -240,12 +256,7 @@ the private one.
 
    ```bash
    DRY_RUN=1 ./scripts/prune.sh   # shows what it would delete
-   mkdir -p ~/.config/systemd/user
-   sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-prune.service \
-     > ~/.config/systemd/user/github-runners-prune.service
-   cp deploy/systemd/github-runners-prune.timer ~/.config/systemd/user/
-   systemctl --user daemon-reload
-   systemctl --user enable --now github-runners-prune.timer
+   ./scripts/install-timers.sh prune
    ```
 
    It runs every night at 04:00, or after the next start if the host was off.
@@ -283,11 +294,7 @@ the private one.
        From the repository root:
 
        ```bash
-       sed "s|REPO_DIR|$PWD|" deploy/systemd/github-runners-check.service \
-         > ~/.config/systemd/user/github-runners-check.service
-       cp deploy/systemd/github-runners-check.timer ~/.config/systemd/user/
-       systemctl --user daemon-reload
-       systemctl --user enable --now github-runners-check.timer
+       ./scripts/install-timers.sh check
        ```
 
     The orchestrator reports a lost connection to GitHub, runners that cannot
@@ -302,7 +309,7 @@ the private one.
 
     ```bash
     DRY_RUN=1 ./scripts/update-host.sh   # shows what it would do
-    ./scripts/install-update-timer.sh
+    ./scripts/install-timers.sh update
     ```
 
     The installer uses this checkout's absolute path and enables the timer
@@ -310,8 +317,8 @@ the private one.
     schedule in `deploy/systemd/github-runners-update.timer`.
 
     Every day at 18:00 Asia/Bishkek, or after the next start if the host was
-    off, the script looks for a newer release whose images the `Publish images`
-    run built on this host. It waits up to two hours for a moment with no busy
+    off, the script looks for a newer release. It pulls the images unless the
+    `Publish images` run built them on this host. It waits up to two hours for a moment with no busy
     runner, then moves this checkout to the release tag, sets the runner image
     tags in `orchestrator-go.env`, and recreates the orchestrator. Running jobs are not
     interrupted even if the wait runs out. Before updating, the script checks

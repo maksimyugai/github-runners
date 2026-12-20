@@ -3,7 +3,7 @@ Description=Free disk space used by github-runners
 
 [Service]
 Type=oneshot
-# REPO_DIR is replaced during installation, see deploy/RUNBOOK.md.
-ExecStart=REPO_DIR/scripts/prune.sh
+# The installer fills in the absolute checkout path.
+ExecStart=:/bin/bash "REPO_DIR/scripts/prune.sh"
 Nice=19
 IOSchedulingClass=idle

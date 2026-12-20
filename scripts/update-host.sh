@@ -14,7 +14,7 @@
 # delete ~/.local/state/github-runners/update-failed.
 #
 # It does nothing when the orchestrator is not running a release, the checkout
-# has changes, the release images are not on the host yet, or the release is a
+# has changes, the release images cannot be pulled, or the release is a
 # new major version, which may need new settings. Those cases are reported once
 # in Telegram if it is set up.
 set -euo pipefail
@@ -162,7 +162,9 @@ main() {
 
   local name
   for name in orchestrator-go runner-base runner-docker; do
-    if ! engine image exists "${IMAGE_PREFIX}${name}:${latest}"; then
+    # The host that ran the Publish images job has the images already.
+    if ! engine image exists "${IMAGE_PREFIX}${name}:${latest}" &&
+      { [[ -n "${DRY_RUN}" ]] || ! timeout 1800 "${CONTAINER_ENGINE}" pull --quiet "${IMAGE_PREFIX}${name}:${latest}"; }; then
       echo "${IMAGE_PREFIX}${name}:${latest} is not on this host yet, trying next time."
       return 0
     fi
