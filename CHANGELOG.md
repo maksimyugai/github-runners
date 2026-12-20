@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.1](https://github.com/maksimyugai/github-runners/compare/v1.7.0...v1.7.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* record how long jobs wait ([#72](https://github.com/maksimyugai/github-runners/issues/72)) ([0330c85](https://github.com/maksimyugai/github-runners/commit/0330c8526ec31f6d177f62aa44d194a23cb7aa29))
+
 ## [1.7.0](https://github.com/maksimyugai/github-runners/compare/v1.6.0...v1.7.0) (2026-12-20)
 
 
