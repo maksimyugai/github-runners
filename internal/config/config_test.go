@@ -74,6 +74,21 @@ func TestLoadBlockLAN(t *testing.T) {
 	}
 }
 
+func TestLoadRole(t *testing.T) {
+	for value, want := range map[string]Role{"": "", "primary": Primary, "standby": Standby} {
+		env := validEnv()
+		env["HOST_ROLE"] = value
+		if got, err := load(env); err != nil || got.Role != want {
+			t.Errorf("%q: role %q, %v", value, got.Role, err)
+		}
+	}
+	env := validEnv()
+	env["HOST_ROLE"] = "backup"
+	if _, err := load(env); err == nil || !strings.Contains(err.Error(), "HOST_ROLE") {
+		t.Errorf("unknown role: %v", err)
+	}
+}
+
 func TestLoadTelegram(t *testing.T) {
 	env := validEnv()
 	env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"] = "1:secret", "-42"

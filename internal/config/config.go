@@ -30,6 +30,15 @@ type Repo struct {
 // FullName returns "owner/name".
 func (r Repo) FullName() string { return r.Owner + "/" + r.Name }
 
+// Role says how this host shares its repositories with another one.
+type Role string
+
+// Without a role, the host is the only one.
+const (
+	Primary Role = "primary"
+	Standby Role = "standby"
+)
+
 // Config holds validated settings.
 type Config struct {
 	AppID, PrivateKey string
@@ -47,6 +56,8 @@ type Config struct {
 	MaxLifetime time.Duration
 	// BlockLAN keeps runners from reaching private networks.
 	BlockLAN bool
+	// Role is empty unless two hosts serve the same repositories.
+	Role Role
 	// TelegramToken and TelegramChat select where alerts go. Both are empty if
 	// there are none.
 	TelegramToken, TelegramChat string
@@ -103,6 +114,12 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if (cfg.TelegramToken == "") != (cfg.TelegramChat == "") {
 		errs = append(errs, errors.New("set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or neither"))
+	}
+	switch role := Role(getenv("HOST_ROLE")); role {
+	case "", Primary, Standby:
+		cfg.Role = role
+	default:
+		errs = append(errs, fmt.Errorf("HOST_ROLE must be primary, standby, or empty, got %q", role))
 	}
 	if v := getenv("RUNNER_MEMORY_GB"); v != "" {
 		gb, err := strconv.Atoi(v)

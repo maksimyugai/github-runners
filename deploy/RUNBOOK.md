@@ -371,6 +371,37 @@ Restoring the original tag lets the orchestrator retry queued jobs. Use
 `podman untag IMAGE TAG` when removing a test tag. With only the image
 argument Podman removes every tag of that image.
 
+## Two hosts
+
+Two hosts can serve the same repositories, such as a server and a laptop that
+fills in when the server has no power. Set `HOST_ROLE=primary` on the one that
+normally runs the jobs and `HOST_ROLE=standby` on the other, in
+`orchestrator-go.env`, and recreate both orchestrators. Both need the same
+GitHub App and the same `GITHUB_REPOS`. Limits and images may differ.
+
+- **The primary goes away** (no power, no internet, stopped, or paused): the
+  standby takes over within about four minutes. GitHub needs about one of them
+  to end the sessions of a host that lost power. Jobs wait in the queue
+  meanwhile.
+- **The primary comes back**: it takes the jobs back within about three minutes.
+- **A short restart or an update** of the primary changes nothing.
+- Jobs that already run finish on the host where they started. The ones on a
+  host that lost power fail, and GitHub does not start them again by itself.
+
+The standby must be on, awake, and online to help. It sends a Telegram message
+when it takes over and when it gives the jobs back, and
+`/orchestrator status` shows what it does.
+
+The hosts do not talk to each other. GitHub allows one session per scale set,
+which decides who works. A primary that finds its scale sets taken creates one
+named `github-runners-handover` in the alphabetically first repository. The
+standby deletes it and closes its sessions.
+
+To move the jobs to the standby on purpose, pause the primary with
+`podman pause github-runners-orchestrator-go`. `podman unpause` moves them back.
+**Never run two hosts without roles**: they would split the scale sets at
+random.
+
 ## Serve another repository
 
 1. Install the GitHub App on it.

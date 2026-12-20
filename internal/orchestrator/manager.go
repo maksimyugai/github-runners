@@ -72,15 +72,20 @@ type pool struct {
 	log  *slog.Logger
 	name string // for alerts
 
-	assigned     int
-	waitingSince time.Time
-	retryAt      time.Time
-	finished     map[string]time.Time // runners that are gone but whose completion is not reported, until when to count them
-	completed    map[string]bool      // reported completions whose container still exists
-	capacity     int
-	noJob        int           // consecutive runners that ran no job
-	connected    bool          // whether the session works
-	changed      chan struct{} // closed when capacity changes
+	assigned      int
+	busy          int             // runners that run a job, on any host
+	opened        bool            // a session was opened since the last look at the containers
+	elsewhere     int             // assigned jobs that run on another host
+	mine          map[string]bool // runners of this host seen at the last look
+	conflictSince time.Time       // since when another session keeps this one from opening
+	waitingSince  time.Time
+	retryAt       time.Time
+	finished      map[string]time.Time // runners that are gone but whose completion is not reported, until when to count them
+	completed     map[string]bool      // reported completions whose container still exists
+	capacity      int
+	noJob         int           // consecutive runners that ran no job
+	connected     bool          // whether the session works
+	changed       chan struct{} // closed when capacity changes
 }
 
 // Manager serves a fixed group of scale sets within shared limits.
@@ -96,12 +101,16 @@ type Manager struct {
 	lifetime   time.Duration
 	blockLAN   bool
 	wake       chan struct{}
+	role       config.Role
+	handover   Handover
+	canary     *pool // tells the standby whether the primary works
 	// statusFile receives a Status after each look at the containers, if set.
 	statusFile string
 
-	mu     sync.Mutex
-	status Status
-	pools  map[budget.Key]*pool
+	mu      sync.Mutex
+	waiting bool // a standby whose primary works
+	status  Status
+	pools   map[budget.Key]*pool
 	// exited holds containers already handled, in case removing one fails.
 	exited map[string]bool
 }
@@ -129,7 +138,7 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 				log:      slog.With("repo", key.Repo, "tier", tier),
 				name:     key.Repo + " (" + tier + ")",
 				finished: map[string]time.Time{}, completed: map[string]bool{},
-				changed: make(chan struct{}),
+				changed: make(chan struct{}), mine: map[string]bool{},
 			}
 		}
 	}
@@ -144,8 +153,15 @@ func (m *Manager) WriteStatusTo(path string) { m.statusFile = path }
 // returns, and the next process adopts them.
 func (m *Manager) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, p := range m.pools {
-		wg.Go(func() { m.serve(ctx, p) })
+	if m.role == config.Standby {
+		wg.Go(func() { m.standby(ctx) })
+	} else {
+		for _, p := range m.pools {
+			wg.Go(func() { m.serve(ctx, p) })
+		}
+	}
+	if m.role == config.Primary {
+		wg.Go(func() { m.requestHandover(ctx) })
 	}
 	tick := time.NewTicker(reconcileEvery)
 	defer tick.Stop()
@@ -160,13 +176,16 @@ func (m *Manager) Run(ctx context.Context) {
 	wg.Wait()
 }
 
-// record stores what GitHub reported and wakes the reconcile loop.
+// record stores what GitHub reported and wakes the reconcile loop. A session
+// that was just opened has no message yet.
 func (m *Manager) record(p *pool, stats *scaleset.RunnerScaleSetStatistic, msg *scaleset.RunnerScaleSetMessage) {
 	m.mu.Lock()
 	if stats != nil {
-		p.assigned = stats.TotalAssignedJobs
+		p.assigned, p.busy = stats.TotalAssignedJobs, stats.TotalBusyRunners
 	}
-	if msg != nil {
+	if msg == nil {
+		p.opened = true
+	} else {
 		for _, j := range msg.JobStartedMessages {
 			p.log.Info("job started", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID)
 		}
@@ -174,6 +193,10 @@ func (m *Manager) record(p *pool, stats *scaleset.RunnerScaleSetStatistic, msg *
 			p.log.Info("job completed", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID, "result", j.Result)
 			if j.RunnerName == "" {
 				continue // The assignment ended before a runner took the job.
+			}
+			_, finished := p.finished[j.RunnerName]
+			if !finished && !p.mine[j.RunnerName] {
+				p.elsewhere = max(0, p.elsewhere-1)
 			}
 			if _, ok := p.finished[j.RunnerName]; ok {
 				delete(p.finished, j.RunnerName)
@@ -240,10 +263,16 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 
 	occupied, served := map[budget.Key]int{}, map[budget.Key]int{}
 	present := map[string]bool{}
+	for _, p := range m.pools {
+		clear(p.mine)
+	}
 	for _, c := range containers {
 		present[c.Name] = true
 		key := budget.Key{Repo: c.Repo, Tier: c.Tier}
 		p := m.pools[key] // nil if the repository has left the configuration
+		if p != nil {
+			p.mine[c.Name] = true
+		}
 		switch {
 		case c.State == runner.Exited:
 			remove = append(remove, c)
@@ -286,6 +315,7 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 			}
 		}
 		s := budget.Pool{Key: key, Assigned: p.assigned, Occupied: occupied[key], Served: served[key] + len(p.finished)}
+		s.Served += p.runElsewhere(s)
 		if s.Assigned <= s.Served {
 			p.waitingSince = time.Time{}
 			m.alerts.Clear(noSlot, p.name)
@@ -313,6 +343,7 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 		connected[key] = p.connected
 	}
 	m.status = status(m.limits, states, connected, now)
+	m.status.Role, m.status.Waiting = m.role, m.waiting
 
 	keys, capacity := budget.Allocate(m.limits, states)
 	for _, key := range keys {
@@ -393,6 +424,9 @@ func (m *Manager) start(ctx context.Context, p *pool) {
 		workFolder = runner.WorkRoot + "/" + s.Name
 		s.SocketPath, s.SocketGID, s.WorkDir = m.socketPath, m.socketGID, workFolder
 	}
+	m.mu.Lock()
+	p.mine[s.Name] = true
+	m.mu.Unlock()
 	jit, err := p.set.JITConfig(ctx, s.Name, workFolder)
 	if err == nil {
 		s.JITConfig = jit

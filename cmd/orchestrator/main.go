@@ -86,11 +86,16 @@ func serve(ctx context.Context, cfg config.Config) error {
 	}
 
 	sets := map[budget.Key]orchestrator.ScaleSet{}
+	signal := orchestrator.SignalRepo(cfg)
+	var handover orchestrator.Handover
 	images := map[string]bool{}
 	for _, repo := range cfg.Repos {
 		client, err := orchestrator.NewClient(cfg, repo.Owner, repo.Name, repo.InstallationID)
 		if err != nil {
 			return fmt.Errorf("%s: %w", repo.FullName(), err)
+		}
+		if repo.FullName() == signal.FullName() {
+			handover = orchestrator.NewGitHubHandover(client)
 		}
 		for _, tier := range repo.Tiers {
 			sets[budget.Key{Repo: repo.FullName(), Tier: tier}] = orchestrator.NewGitHubScaleSet(client, tier)
@@ -114,6 +119,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	alerts := alert.New(send, runner.Heartbeat)
 	go alerts.Run(ctx)
 	manager := orchestrator.NewManager(cfg, engine, sets, private, socketGID(), alerts)
+	if cfg.Role != "" {
+		slog.Info("sharing the repositories with another host", "role", cfg.Role)
+		manager.ShareWith(cfg.Role, signal, handover)
+	}
 	manager.WriteStatusTo(runner.StatusFile)
 	manager.Run(ctx)
 	slog.Info("stopped")

@@ -145,3 +145,23 @@ func TestPrintStatusAllIdle(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
 	}
 }
+
+func TestPrintStatusStandby(t *testing.T) {
+	s := Status{Updated: at, Role: config.Standby, Waiting: true, Pools: []PoolStatus{{Repo: "o/a", Tier: "general"}}}
+	var out strings.Builder
+	if err := PrintStatus(&out, s, at, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "Standby: the primary host runs the jobs.") || strings.Contains(out.String(), "NOT CONNECTED") {
+		t.Errorf("waiting standby:\n%s", out.String())
+	}
+
+	out.Reset()
+	s.Waiting = false
+	if err := PrintStatus(&out, s, at, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out.String(), "Standby: working") || !strings.Contains(out.String(), "NOT CONNECTED") {
+		t.Errorf("working standby:\n%s", out.String())
+	}
+}

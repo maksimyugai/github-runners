@@ -51,6 +51,7 @@ func (m *Manager) serve(ctx context.Context, p *pool) {
 		wait := backoff
 		if errors.Is(err, scaleset.ConflictError) {
 			wait = conflictRetry
+			m.conflict(p)
 			p.log.Warn("another session is still open, waiting for it to expire")
 		} else {
 			backoff = min(2*backoff, maxBackoff)
@@ -67,6 +68,20 @@ func (m *Manager) setConnected(p *pool, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p.connected = ok
+	if ok {
+		p.conflictSince = time.Time{}
+	}
+}
+
+// conflict records that another session serves the pool. Its jobs are not
+// this host's to start.
+func (m *Manager) conflict(p *pool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p.assigned = 0
+	if p.conflictSince.IsZero() {
+		p.conflictSince = time.Now()
+	}
 }
 
 // session opens a session and polls it until an error. It reports whether any

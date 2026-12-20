@@ -13,11 +13,16 @@ import (
 	"time"
 
 	"github.com/maksimyugai/github-runners/internal/budget"
+	"github.com/maksimyugai/github-runners/internal/config"
 )
 
 // Status is what the service is doing, for the status command.
 type Status struct {
-	Updated time.Time    `json:"updated"`
+	Updated time.Time `json:"updated"`
+	// Role is empty for a single host. Waiting means that this is the standby
+	// and the primary runs the jobs.
+	Role    config.Role  `json:"role,omitempty"`
+	Waiting bool         `json:"waiting,omitempty"`
 	Total   Slots        `json:"total"`
 	Tiers   []TierStatus `json:"tiers"`
 	Pools   []PoolStatus `json:"pools"`
@@ -116,6 +121,12 @@ func PrintStatus(w io.Writer, s Status, now time.Time, all bool) error {
 	if age > stale {
 		fmt.Fprintf(w, "⚠️ Last updated %s ago: the service is stopped, paused, or stuck.\n\n", age)
 	}
+	switch {
+	case s.Waiting:
+		fmt.Fprintln(w, "Standby: the primary host runs the jobs.")
+	case s.Role == config.Standby:
+		fmt.Fprintln(w, "Standby: working, because the primary host is gone.")
+	}
 	var tiers []string
 	for _, t := range s.Tiers {
 		tiers = append(tiers, fmt.Sprintf("%s %d/%d", t.Name, t.Used, t.Limit))
@@ -125,7 +136,7 @@ func PrintStatus(w io.Writer, s Status, now time.Time, all bool) error {
 	var rows []string
 	hidden := 0
 	for _, p := range s.Pools {
-		if !all && p.Connected && p.Runners == 0 && p.Waiting == 0 {
+		if !all && (p.Connected || s.Waiting) && p.Runners == 0 && p.Waiting == 0 {
 			hidden++
 			continue
 		}
@@ -134,7 +145,9 @@ func PrintStatus(w io.Writer, s Status, now time.Time, all bool) error {
 			waiting += fmt.Sprintf(" for %s", s.Updated.Sub(p.WaitingSince).Round(time.Second))
 		}
 		connection := "connected"
-		if !p.Connected {
+		if s.Waiting {
+			connection = "standby"
+		} else if !p.Connected {
 			connection = "NOT CONNECTED"
 		}
 		rows = append(rows, fmt.Sprintf("%s\t%s\t%d\t%s\t%s\n", p.Repo, p.Tier, p.Runners, waiting, connection))

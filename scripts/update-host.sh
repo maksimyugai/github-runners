@@ -79,7 +79,8 @@ idle() {
   jq -e '.total.used == 0 and all(.pools[]; .waiting == 0)' "${STATUS_FILE}" >/dev/null
 }
 
-# Waits until the orchestrator runs the version and every scale set connected.
+# Waits until the orchestrator runs the version and every scale set connected. A
+# standby host opens no sessions while the primary works.
 healthy() {
   local version="$1" since="$2" base="$3" docker="$4"
   local deadline=$((SECONDS + VERIFY_SECONDS)) modified
@@ -89,7 +90,7 @@ healthy() {
     engine image exists "${base}" && engine image exists "${docker}" || continue
     modified="$(stat -c %Y "${STATUS_FILE}" 2>/dev/null)" || continue
     ((modified > since)) || continue
-    if jq -e '(.pools | length) > 0 and all(.pools[]; .connected)' "${STATUS_FILE}" >/dev/null; then
+    if jq -e '(.pools | length) > 0 and (.waiting == true or all(.pools[]; .connected))' "${STATUS_FILE}" >/dev/null; then
       return 0
     fi
   done
