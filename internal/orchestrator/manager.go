@@ -60,6 +60,8 @@ type Containers interface {
 	Start(ctx context.Context, s runner.Spec) error
 	List(ctx context.Context) ([]runner.Container, error)
 	Remove(ctx context.Context, c runner.Container) error
+	// Memory returns how many bytes a running container uses.
+	Memory(ctx context.Context, id string) (int64, error)
 	Result(ctx context.Context, id string, lines int) (exitCode int, tail string, err error)
 }
 
@@ -114,6 +116,10 @@ type Manager struct {
 	pools   map[budget.Key]*pool
 	// exited holds containers already handled, in case removing one fails.
 	exited map[string]bool
+	// running holds the runners seen at the last look, and peaks the most
+	// memory that each of them used, by name.
+	running []runner.Container
+	peaks   map[string]int64
 }
 
 // NewManager creates a manager. The sets must cover every tier of every
@@ -143,7 +149,7 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 			}
 		}
 	}
-	m.metrics = newMetrics(m.pools)
+	m.metrics, m.peaks = newMetrics(m.pools), map[string]int64{}
 	return m
 }
 
@@ -162,6 +168,7 @@ func (m *Manager) Run(ctx context.Context) {
 			wg.Go(func() { m.serve(ctx, p) })
 		}
 	}
+	wg.Go(func() { m.sampleMemory(ctx) })
 	if m.role == config.Primary {
 		wg.Go(func() { m.requestHandover(ctx) })
 	}
@@ -271,12 +278,19 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 	for _, p := range m.pools {
 		clear(p.mine)
 	}
+	var running []runner.Container
 	for _, c := range containers {
 		present[c.Name] = true
 		key := budget.Key{Repo: c.Repo, Tier: c.Tier}
 		p := m.pools[key] // nil if the repository has left the configuration
 		if p != nil {
 			p.mine[c.Name] = true
+		}
+		switch c.State {
+		case runner.Running:
+			running = append(running, c)
+		case runner.Exited:
+			m.recordPeak(p, c)
 		}
 		switch {
 		case c.State == runner.Exited:
@@ -299,6 +313,12 @@ func (m *Manager) plan(containers []runner.Container, now time.Time) (starts []*
 			if p != nil && !p.completed[c.Name] {
 				served[key]++
 			}
+		}
+	}
+	m.running = running
+	for name := range m.peaks {
+		if !present[name] {
+			delete(m.peaks, name)
 		}
 	}
 	for name := range m.exited {

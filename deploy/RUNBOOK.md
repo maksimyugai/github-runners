@@ -463,6 +463,10 @@ names, private ones included, but no job names, branches, or secrets.
 | `github_runners_jobs_completed_total` | `repo`, `tier`, `result` | Finished jobs: `succeeded`, `failed`, `canceled`, or `other` |
 | `github_runners_job_wait_seconds` | `repo`, `tier` | Histogram: from queueing a job, or from its assignment if GitHub does not say, until a runner took it |
 | `github_runners_job_duration_seconds` | `repo`, `tier` | Histogram: how long a job ran |
+| `github_runners_job_memory_peak_bytes` | `repo`, `tier` | Histogram: most memory a finished runner used, without page cache, read every two seconds |
+| `github_runners_runner_memory_limit_bytes` | | Memory limit of each runner, 0 for none |
+| `github_runners_host_memory_total_bytes` | | Memory of the host |
+| `github_runners_host_memory_available_bytes` | | Memory of the host that programs can still get |
 | `github_runners_standby` | | 1 on a standby host while the primary runs the jobs |
 | `github_runners_status_timestamp_seconds` | | When the service last looked at its runners. Old means stuck |
 

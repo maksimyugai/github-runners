@@ -25,6 +25,7 @@ type fakeEngine struct {
 	failRepo   string
 	listErr    error
 	tail       string
+	memory     int64 // of every runner, or 0 for an error
 
 	problems  map[string]time.Time
 	announced map[string]bool
@@ -69,6 +70,17 @@ func (f *fakeEngine) Result(_ context.Context, id string, _ int) (int, string, e
 	f.results = append(f.results, id)
 	return 0, f.tail, nil
 }
+
+func (f *fakeEngine) Memory(_ context.Context, id string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.memory == 0 {
+		return 0, errors.New("no stats")
+	}
+	return f.memory, nil
+}
+
+func (f *fakeEngine) use(bytes int64) { f.mu.Lock(); defer f.mu.Unlock(); f.memory = bytes }
 
 func (f *fakeEngine) exit(name string) {
 	f.mu.Lock()

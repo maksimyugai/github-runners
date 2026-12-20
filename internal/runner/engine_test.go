@@ -57,6 +57,18 @@ func newTestEngine(t *testing.T, routes map[string]http.HandlerFunc) (*Engine, *
 	return e, api
 }
 
+func TestMemory(t *testing.T) {
+	e, _ := newTestEngine(t, map[string]http.HandlerFunc{
+		"GET /containers/abc/stats": reply(200, `{"memory_stats":{"usage":1290240,"limit":1073741824}}`),
+	})
+	if got, err := e.Memory(t.Context(), "abc"); err != nil || got != 1290240 {
+		t.Errorf("memory = %d, %v", got, err)
+	}
+	if _, err := e.Memory(t.Context(), "gone"); err == nil {
+		t.Error("no error for a container that is gone")
+	}
+}
+
 func TestStart(t *testing.T) {
 	e, api := newTestEngine(t, map[string]http.HandlerFunc{
 		"POST /containers/create":   reply(201, `{"Id":"c1"}`),

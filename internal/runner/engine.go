@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
 
@@ -127,6 +129,21 @@ func (e *Engine) List(ctx context.Context) ([]Container, error) {
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// Memory returns how many bytes a running container uses. Podman leaves the page
+// cache out.
+func (e *Engine) Memory(ctx context.Context, id string) (int64, error) {
+	result, err := e.api.ContainerStats(ctx, id, client.ContainerStatsOptions{})
+	if err != nil {
+		return 0, fmt.Errorf("read stats: %w", err)
+	}
+	defer result.Body.Close()
+	var stats container.StatsResponse
+	if err := json.NewDecoder(result.Body).Decode(&stats); err != nil {
+		return 0, fmt.Errorf("read stats: %w", err)
+	}
+	return int64(stats.MemoryStats.Usage), nil
 }
 
 // Result returns a finished container's exit code and its last log lines.
