@@ -8,7 +8,7 @@ services:
     # Pinned, and bumped by release-please, so an upgrade is always deliberate.
     # To run another version, such as "edge", set ORCHESTRATOR_TAG in
     # deploy/.env.
-    image: ghcr.io/maksimyugai/github-runners-orchestrator-go:${ORCHESTRATOR_TAG:-v1.6.0} # x-release-please-version
+    image: ghcr.io/maksimyugai/github-runners-orchestrator-go:${ORCHESTRATOR_TAG:-v1.7.0} # x-release-please-version
     build:
       context: ..
       dockerfile: deploy/orchestrator-go.Dockerfile

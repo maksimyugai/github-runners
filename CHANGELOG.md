@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/maksimyugai/github-runners/compare/v1.6.0...v1.7.0) (2026-12-20)
+
+
+### Features
+
+* expose Prometheus metrics ([#69](https://github.com/maksimyugai/github-runners/issues/69)) ([f2bf756](https://github.com/maksimyugai/github-runners/commit/f2bf7567b42487c5f02176296daa2d80498f2a20))
+
 ## [1.6.0](https://github.com/maksimyugai/github-runners/compare/v1.5.1...v1.6.0) (2026-12-20)
 
 
