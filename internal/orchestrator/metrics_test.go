@@ -43,7 +43,12 @@ func TestMetrics(t *testing.T) {
 		job := func(result, runner string, wait, run time.Duration) *scaleset.JobCompleted {
 			return &scaleset.JobCompleted{Result: result, RunnerName: runner, JobMessageBase: scaleset.JobMessageBase{
 				JobDisplayName: "secret job name", WorkflowRunID: 987654,
-				QueueTime: queued, RunnerAssignTime: queued.Add(wait), FinishTime: queued.Add(wait + run),
+				RunnerAssignTime: queued.Add(wait), FinishTime: queued.Add(wait + run),
+			}}
+		}
+		started := func(queue, assign, runner time.Time) *scaleset.JobStarted {
+			return &scaleset.JobStarted{JobMessageBase: scaleset.JobMessageBase{
+				QueueTime: queue, ScaleSetAssignTime: assign, RunnerAssignTime: runner,
 			}}
 		}
 		msg := message(1, 3)
@@ -52,6 +57,12 @@ func TestMetrics(t *testing.T) {
 			job("failed", "y", 40*time.Second, 5*time.Second),
 			job("canceled", "", 0, 0),
 			job("abandoned", "z", 0, -time.Hour),
+		}
+		msg.JobStartedMessages = []*scaleset.JobStarted{
+			started(queued, queued.Add(5*time.Second), queued.Add(8*time.Second)),
+			started(time.Time{}, queued, queued.Add(40*time.Second)), // No queue time.
+			started(time.Time{}, time.Time{}, queued),                // Nothing to measure from.
+			started(queued, queued, time.Time{}),
 		}
 		s.messages <- msg
 		after(3 * time.Second)
@@ -68,8 +79,9 @@ func TestMetrics(t *testing.T) {
 			`github_runners_jobs_completed_total{repo="o/a",result="failed",tier="general"} 1`,
 			`github_runners_jobs_completed_total{repo="o/a",result="canceled",tier="general"} 1`,
 			`github_runners_jobs_completed_total{repo="o/a",result="other",tier="general"} 1`,
-			`github_runners_job_wait_seconds_bucket{repo="o/a",tier="general",le="10"} 2`,
-			`github_runners_job_wait_seconds_count{repo="o/a",tier="general"} 3`,
+			`github_runners_job_wait_seconds_bucket{repo="o/a",tier="general",le="10"} 1`,
+			`github_runners_job_wait_seconds_sum{repo="o/a",tier="general"} 48`,
+			`github_runners_job_wait_seconds_count{repo="o/a",tier="general"} 2`,
 			`github_runners_job_duration_seconds_sum{repo="o/a",tier="general"} 95`,
 			`github_runners_job_duration_seconds_count{repo="o/a",tier="general"} 2`,
 		} {

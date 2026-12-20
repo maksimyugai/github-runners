@@ -461,7 +461,7 @@ names, private ones included, but no job names, branches, or secrets.
 | `github_runners_tier_runners_limit` | `tier` | Most runners of a tier at once |
 | `github_runners_runners_limit` | | Most runners of all tiers at once |
 | `github_runners_jobs_completed_total` | `repo`, `tier`, `result` | Finished jobs: `succeeded`, `failed`, `canceled`, or `other` |
-| `github_runners_job_wait_seconds` | `repo`, `tier` | Histogram: from queueing a job until a runner took it |
+| `github_runners_job_wait_seconds` | `repo`, `tier` | Histogram: from queueing a job, or from its assignment if GitHub does not say, until a runner took it |
 | `github_runners_job_duration_seconds` | `repo`, `tier` | Histogram: how long a job ran |
 | `github_runners_standby` | | 1 on a standby host while the primary runs the jobs |
 | `github_runners_status_timestamp_seconds` | | When the service last looked at its runners. Old means stuck |

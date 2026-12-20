@@ -189,7 +189,9 @@ func (m *Manager) record(p *pool, stats *scaleset.RunnerScaleSetStatistic, msg *
 		p.opened = true
 	} else {
 		for _, j := range msg.JobStartedMessages {
-			p.log.Info("job started", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID)
+			p.log.Info("job started", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID,
+				"queued", j.QueueTime, "assigned", j.ScaleSetAssignTime, "runner_assigned", j.RunnerAssignTime)
+			m.metrics.jobStarted(p.key, j)
 		}
 		for _, j := range msg.JobCompletedMessages {
 			p.log.Info("job completed", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID, "result", j.Result)

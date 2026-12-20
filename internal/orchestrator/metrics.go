@@ -30,7 +30,7 @@ func newMetrics(pools map[budget.Key]*pool) *metrics {
 			Name: "github_runners_jobs_completed_total", Help: "Finished jobs.",
 		}, append([]string{"result"}, poolLabels...)),
 		wait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
-			Name: "github_runners_job_wait_seconds", Help: "Time from queueing a job until a runner took it.",
+			Name: "github_runners_job_wait_seconds", Help: "Time from queueing a job, or from its assignment if GitHub does not say, until a runner took it.",
 			Buckets: []float64{5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600},
 		}, poolLabels),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
@@ -49,6 +49,16 @@ func newMetrics(pools map[budget.Key]*pool) *metrics {
 	return x
 }
 
+// jobStarted records the wait. The message about the completed job comes
+// without a usable queue time.
+func (x *metrics) jobStarted(key budget.Key, j *scaleset.JobStarted) {
+	from := j.QueueTime
+	if from.IsZero() {
+		from = j.ScaleSetAssignTime
+	}
+	observe(x.wait.WithLabelValues(key.Repo, key.Tier), from, j.RunnerAssignTime)
+}
+
 func (x *metrics) jobCompleted(key budget.Key, j *scaleset.JobCompleted) {
 	result := j.Result
 	switch result {
@@ -62,7 +72,6 @@ func (x *metrics) jobCompleted(key budget.Key, j *scaleset.JobCompleted) {
 	if j.RunnerName == "" {
 		return // It ended before a runner took it.
 	}
-	observe(x.wait.WithLabelValues(key.Repo, key.Tier), j.QueueTime, j.RunnerAssignTime)
 	observe(x.duration.WithLabelValues(key.Repo, key.Tier), j.RunnerAssignTime, j.FinishTime)
 }
 
