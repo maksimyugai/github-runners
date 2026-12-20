@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.6.0](https://github.com/maksimyugai/github-runners/compare/v1.5.1...v1.6.0) (2026-12-20)
+
+
+### Features
+
+* restart the orchestrator when it stops or hangs ([#62](https://github.com/maksimyugai/github-runners/issues/62)) ([9ae2323](https://github.com/maksimyugai/github-runners/commit/9ae2323a1b02635b891a36beccfeb97d92d5987f))
+* set up a runner host with one script ([#67](https://github.com/maksimyugai/github-runners/issues/67)) ([4e334d6](https://github.com/maksimyugai/github-runners/commit/4e334d669dd8ce97ee139a44c950b98264e48276))
+* switch between a primary and a standby host ([#66](https://github.com/maksimyugai/github-runners/issues/66)) ([721e776](https://github.com/maksimyugai/github-runners/commit/721e77636fd53015e7db12ef6fd04e62b84ea7f3))
+
 ## [1.5.1](https://github.com/maksimyugai/github-runners/compare/v1.5.0...v1.5.1) (2026-12-19)
 
 
