@@ -89,6 +89,23 @@ func TestLoadRole(t *testing.T) {
 	}
 }
 
+func TestLoadMetricsPort(t *testing.T) {
+	for value, want := range map[string]int{"": 0, "9464": 9464} {
+		env := validEnv()
+		env["METRICS_PORT"] = value
+		if got, err := load(env); err != nil || got.MetricsPort != want {
+			t.Errorf("%q: port %d, %v", value, got.MetricsPort, err)
+		}
+	}
+	for _, value := range []string{"80", "70000", "on"} {
+		env := validEnv()
+		env["METRICS_PORT"] = value
+		if _, err := load(env); err == nil || !strings.Contains(err.Error(), "METRICS_PORT") {
+			t.Errorf("%q: %v", value, err)
+		}
+	}
+}
+
 func TestLoadTelegram(t *testing.T) {
 	env := validEnv()
 	env["TELEGRAM_BOT_TOKEN"], env["TELEGRAM_CHAT_ID"] = "1:secret", "-42"

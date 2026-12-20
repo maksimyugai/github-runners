@@ -1,0 +1,5 @@
+# Added by scripts/recreate.sh if METRICS_PORT is set in orchestrator-go.env.
+services:
+  orchestrator-go:
+    ports:
+      - "${METRICS_PORT}:${METRICS_PORT}"

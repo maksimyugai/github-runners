@@ -24,7 +24,9 @@ picked up.
 ## Non-goals
 
 - Faster jobs. Downloads were the bottleneck, and #10 addresses them.
-- Kubernetes, several hosts, warm runner pools, a UI, or a metrics stack.
+- Kubernetes, several hosts, warm runner pools, a UI, or a metrics stack. (Added
+  later: a standby host in #64, and an endpoint for an existing Prometheus in
+  #68.)
 - Changes to the runner images beyond the cleanup fix described below.
 
 ## Anti-goals

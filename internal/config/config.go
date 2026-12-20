@@ -58,6 +58,8 @@ type Config struct {
 	BlockLAN bool
 	// Role is empty unless two hosts serve the same repositories.
 	Role Role
+	// MetricsPort is where Prometheus can read metrics, or 0 for nowhere.
+	MetricsPort int
 	// TelegramToken and TelegramChat select where alerts go. Both are empty if
 	// there are none.
 	TelegramToken, TelegramChat string
@@ -134,6 +136,13 @@ func Load(getenv func(string) string) (Config, error) {
 			errs = append(errs, fmt.Errorf("RUNNER_CPUS must be a positive number, got %q", v))
 		}
 		cfg.CPUs = n
+	}
+	if v := getenv("METRICS_PORT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1024 || n > 65535 {
+			errs = append(errs, fmt.Errorf("METRICS_PORT must be between 1024 and 65535, got %q", v))
+		}
+		cfg.MetricsPort = n
 	}
 	if v := getenv("RUNNER_BLOCK_LAN"); v != "" {
 		block, err := strconv.ParseBool(v)

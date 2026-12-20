@@ -213,6 +213,9 @@ each part.
    ```bash
    podman-compose -p github-runners-scaleset -f docker-compose.scaleset.yml up -d --force-recreate
    ```
+   With `METRICS_PORT` set, run `METRICS_PORT=<port>` in front of it and add
+   `-f docker-compose.metrics.yml` after the other file. The scripts do that
+   themselves.
 7. **Make the stack survive a reboot** (only needed for rootless Podman — real
    Docker's system-wide `dockerd` already restarts `--restart` containers on
    boot on its own):
@@ -441,6 +444,31 @@ It shows the used runner slots per tier and, for each scale set, its running
 runners, the jobs that wait for one, and whether its connection to GitHub works.
 The service updates this every few seconds in `/tmp/github-runners-work/status.json`.
 A warning at the top means it stopped updating it.
+
+## Metrics
+
+With `METRICS_PORT` set in `orchestrator-go.env`, such as 9464, the orchestrator
+serves metrics for Prometheus at `/metrics`. Recreate it after a change. The
+port opens on every address of the host and has no login, so let a firewall
+admit only Prometheus. Everybody who can read the metrics sees the repository
+names, private ones included, but no job names, branches, or secrets.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `github_runners_runners` | `repo`, `tier` | Runner containers on this host, one per job |
+| `github_runners_jobs_waiting` | `repo`, `tier` | Assigned jobs without a runner |
+| `github_runners_connected` | `repo`, `tier` | 1 if the session with GitHub works |
+| `github_runners_tier_runners_limit` | `tier` | Most runners of a tier at once |
+| `github_runners_runners_limit` | | Most runners of all tiers at once |
+| `github_runners_jobs_completed_total` | `repo`, `tier`, `result` | Finished jobs: `succeeded`, `failed`, `canceled`, or `other` |
+| `github_runners_job_wait_seconds` | `repo`, `tier` | Histogram: from queueing a job until a runner took it |
+| `github_runners_job_duration_seconds` | `repo`, `tier` | Histogram: how long a job ran |
+| `github_runners_standby` | | 1 on a standby host while the primary runs the jobs |
+| `github_runners_status_timestamp_seconds` | | When the service last looked at its runners. Old means stuck |
+
+Counters and histograms start at zero when the orchestrator restarts, so use
+`rate()` or `increase()`. A host counts the jobs whose end it was told, so jobs
+that end on the other host during an outage are missing here.
 
 ## Troubleshooting
 

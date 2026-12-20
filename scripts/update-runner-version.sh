@@ -34,6 +34,11 @@ if command -v podman-compose >/dev/null 2>&1; then
   compose=(podman-compose)
 fi
 compose+=(-p github-runners-scaleset -f "$repo_dir/deploy/docker-compose.scaleset.yml")
+METRICS_PORT="$(sed -n 's/^METRICS_PORT=//p' "$orchestrator_env" | tail -1)"
+if [[ -n "$METRICS_PORT" ]]; then
+  export METRICS_PORT
+  compose+=(-f "$repo_dir/deploy/docker-compose.metrics.yml")
+fi
 
 temp_dir="$(mktemp -d "$repo_dir/.runner-update.XXXXXX")"
 trap 'rm -rf -- "$temp_dir"' EXIT

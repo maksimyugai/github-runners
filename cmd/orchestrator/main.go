@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -124,6 +125,19 @@ func serve(ctx context.Context, cfg config.Config) error {
 		manager.ShareWith(cfg.Role, signal, handover)
 	}
 	manager.WriteStatusTo(runner.StatusFile)
+	if cfg.MetricsPort != 0 {
+		// Jobs matter more than metrics, so a failure only logs.
+		server := &http.Server{
+			Addr: fmt.Sprintf(":%d", cfg.MetricsPort), Handler: manager.MetricsHandler(),
+			ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
+		}
+		go func() {
+			if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("cannot serve metrics", "err", err)
+			}
+		}()
+		defer server.Close()
+	}
 	manager.Run(ctx)
 	slog.Info("stopped")
 	return nil

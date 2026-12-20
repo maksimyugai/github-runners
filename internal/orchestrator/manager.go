@@ -101,6 +101,7 @@ type Manager struct {
 	lifetime   time.Duration
 	blockLAN   bool
 	wake       chan struct{}
+	metrics    *metrics
 	role       config.Role
 	handover   Handover
 	canary     *pool // tells the standby whether the primary works
@@ -142,6 +143,7 @@ func NewManager(cfg config.Config, c Containers, sets map[budget.Key]ScaleSet, p
 			}
 		}
 	}
+	m.metrics = newMetrics(m.pools)
 	return m
 }
 
@@ -191,6 +193,7 @@ func (m *Manager) record(p *pool, stats *scaleset.RunnerScaleSetStatistic, msg *
 		}
 		for _, j := range msg.JobCompletedMessages {
 			p.log.Info("job completed", "job", j.JobDisplayName, "runner", j.RunnerName, "run", j.WorkflowRunID, "result", j.Result)
+			m.metrics.jobCompleted(p.key, j)
 			if j.RunnerName == "" {
 				continue // The assignment ended before a runner took the job.
 			}
