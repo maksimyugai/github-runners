@@ -591,59 +591,62 @@ that end on the other host during an outage are missing here.
   a step that manually shells out to `docker`. Reproduced live via example-pdf's
   `sast` job; resolved by rewriting it as an explicit `docker run` step rather
   than continuing to chase individual internal mount paths.
-- **A job's very first external DNS lookup intermittently fails with
-  `getaddrinfo EAI_AGAIN <host>`, while later lookups in the same job (or a
-  concurrent job's jobs) succeed fine**: reproduced live, general-tier, not tied
-  to any particular job's own steps. Root cause not fully proven, but a real
-  discrepancy was confirmed: on a laptop running Cloudflare WARP, the host's
-  actual DNS resolvers (via `resolvectl status`, routed through the
-  `CloudflareWARP` interface) are different addresses than what a rootless
-  Podman container's own `/etc/resolv.conf` gets (slirp4netns's own DNS proxy
-  plus a raw, non-WARP-routed resolver) — containers can't reach the host's
-  WARP-routed resolvers directly since those are host-loopback-only, outside the
-  container's network namespace. Whether the actual failure mode is
-  slirp4netns's DNS proxy having a brief cold-start race, or WARP inconsistently
-  intercepting the container's own DNS traffic, wasn't isolated further.
-  Attempted mitigation (not root-caused) in `entrypoint.sh`: a bounded
-  best-effort retry loop (up to 5 seconds) resolves a real hostname before
-  handing off to the actual job. **Confirmed live this doesn't fully hold** —
-  recurred on example-pdf's `gitleaks` job (a Node-based action) after the
-  mitigation was deployed. Direct reproduction attempts failed to reproduce it
-  at all: 150 concurrent plain `getent hosts` lookups (5 containers × 30) and
-  200 concurrent Node `dns.lookup()` calls (5 containers × 40, since the
-  failures observed were specifically in Node-based actions/npm, and Node's own
-  DNS path via libuv differs from glibc's) both came back 100% clean. So either
-  it's a genuinely low-probability race rarer than ~350 synthetic attempts would
-  catch, or it depends on real CI-run conditions the synthetic test didn't
-  replicate (several different tier images starting concurrently, real disk I/O
-  from checkouts, etc. — not just N copies of one cached image). Current
-  guidance: treat as known, occasional CI-infra flakiness — rerun the failed job
-  (self-resolves historically) or add a step-level retry wrapper (e.g.
-  `nick-fields/retry`) around network-sensitive steps in the affected repo's own
-  workflow. Revisit with more targeted instrumentation if this becomes frequent
-  rather than occasional.
-  **Update — confirmed broader than first thought:** example-pdf reported four
-  more failures, all `[self-hosted, general]`, none at the "very first lookup"
-  — mid-job, against varied external hosts (`www.nbkr.kg`, `api.github.com` +
-  an Azure blob endpoint in the cache/upload-artifact steps, `api.binance.com`,
-  another Azure blob host in a later `upload-artifact` step), and a fifth run
-  where a lookup didn't fail outright but hung for two consecutive ~10s
-  timeouts. So the existing entrypoint.sh retry (which only covers the
-  container's first lookup before the job starts) doesn't cover this shape at
-  all. Confirmed live via a throwaway container's `/etc/resolv.conf`:
-  `nameserver 10.0.2.3` (slirp4netns's own proxy) then `nameserver
-  192.168.10.1` (the host's real LAN router resolver, reached bypassing WARP
-  entirely) — never the host's actual WARP-routed resolvers, which are
-  loopback-only and unreachable from the container's netns. slirp4netns is a
-  single-threaded user-space proxy shared across every concurrently-running
-  container, which fits the reported correlation (failures landed specifically
-  when a PR's CI and E2E jobs were running in parallel). Not reproduced
-  synthetically yet (15 sequential lookups from one idle container: 15/15
-  clean, consistent with the earlier failed reproduction attempts above) — a
-  concurrent-load repro hasn't been tried. Candidate fix, not yet implemented:
-  pin an explicit resolver for job containers (e.g. `1.1.1.1`, or a local
-  caching resolver) instead of relying on Podman's host-resolv.conf-derived
-  fallback chain.
+- **Intermittent DNS timeouts during CI.** Jobs have reported both
+  `getaddrinfo EAI_AGAIN` and Go DNS timeouts, including during artifact
+  uploads and package downloads. The entrypoint's warm-up only covers startup.
+  Earlier tests used Podman's default network and its generated resolver list.
+  Current runners explicitly request `1.1.1.1` and `8.8.8.8` in
+  `internal/runner/spec.go`. Both can still share an upstream route such as
+  WARP. The last resolver named in an error does not identify the failing hop.
+
+  To compare the host and a disposable runner during an incident, use the
+  locally available runner image from the affected host. For example, from
+  the checkout with Go installed:
+
+  ```bash
+  ROUNDS=60 bash scripts/check-dns.sh ghcr.io/maksimyugai/github-runners-runner-base:v1.8.0
+  ```
+
+  This builds one Go binary and runs it on both sides. The container uses
+  a separate temporary Podman bridge and explicit DNS settings. It skips the entrypoint,
+  including LAN route changes, and needs no GitHub credentials or engine
+  socket inside the container. It never pulls the image. Each process looks up
+  `proxy.golang.org.` through the configured resolver and each public server
+  independently. The default is 20 rounds (1–300) with a five-second deadline
+  per lookup. Exit status is nonzero if any lookup or process fails.
+
+  Compare UTC start times, not round numbers. Slow requests delay later
+  samples. A cached host answer can hide a network problem, so compare the
+  same explicit server on both sides. Check `ip route get 1.1.1.1` and
+  `ip route get 8.8.8.8` on the host and correlate the interval with tunnel
+  health and job logs. One missed deadline on a direct query does not imply
+  the configured resolver failed after retries.
+
+  **When other jobs finish, check the gateway MAC.** In a rootless Podman
+  4.9.3 bridge test, removing a peer changed the bridge MAC. A surviving
+  container still had the previous MAC cached for its gateway. Both DNS and
+  HTTPS to a numeric address failed until the neighbor entry refreshed.
+  A separate bridge with its original MAC explicitly set before adding peers
+  passed five start/stop cycles. This does not establish the cause of every
+  historical timeout. The probe above isolates its bridge to avoid triggering
+  this failure on running jobs.
+
+  For a live incident, compare the gateway neighbor entry on the affected
+  runner with the bridge address at the same time. Run these read-only
+  commands as the Podman user, substituting the running container name:
+
+  ```bash
+  podman exec "$runner" ip -4 route show default
+  podman exec "$runner" ip -4 neigh show
+  bridge=$(podman network inspect podman | jq -r '.[0].network_interface')
+  podman unshare --rootless-netns ip -br link show "$bridge"
+  ```
+
+  Use the runner's actual network name in place of `podman` on custom
+  networks. Record the gateway's `lladdr`, the bridge MAC, and peer exit
+  times during the failure and again after recovery. Avoid starting a
+  diagnostic container on the live bridge or changing its address mid-job.
+
   **Application-level lesson worth repeating to other repos on this
   infra:** in example-pdf's case, the DNS failure crashed the entire `workerd`
   isolate rather than failing one request, because the outbound `fetch` calls
