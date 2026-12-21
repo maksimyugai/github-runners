@@ -65,6 +65,11 @@ go vet ./...
 go test -race ./...
 ```
 
+Run `bash tests/update-host.sh` on Linux with Git, jq, flock and GNU coreutils
+to test automatic updates and rollback. It uses temporary local repositories
+and simulates the container engine and Compose. It needs no running service
+or network access.
+
 ## Deploying
 
 See [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) for setting up the GitHub App,
