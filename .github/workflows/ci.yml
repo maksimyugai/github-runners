@@ -30,5 +30,9 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test -race ./...
+      - name: Test govulncheck installation retries
+        run: bash tests/install-govulncheck.sh
+      - name: Install govulncheck
+        run: bash scripts/install-govulncheck.sh
       - name: Check for known vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        run: '"$RUNNER_TEMP/bin/govulncheck" ./...'
