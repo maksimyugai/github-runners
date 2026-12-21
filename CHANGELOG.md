@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.9.0](https://github.com/maksimyugai/github-runners/compare/v1.8.0...v1.9.0) (2026-12-21)
+
+
+### Features
+
+* add orchestrator status --check for scripts ([#79](https://github.com/maksimyugai/github-runners/issues/79)) ([2ad3a8c](https://github.com/maksimyugai/github-runners/commit/2ad3a8c8e7ff072cc5e19e950a71b45b23546db0))
+* compare host and runner DNS on a disposable Podman bridge ([#91](https://github.com/maksimyugai/github-runners/issues/91)) ([a07898b](https://github.com/maksimyugai/github-runners/commit/a07898be0ba4fe6c4dafb0eb09633440d46b04fb))
+
+
+### Bug Fixes
+
+* give each runner its own network so that peer exits do not cut it off ([#92](https://github.com/maksimyugai/github-runners/issues/92)) ([71f9a3a](https://github.com/maksimyugai/github-runners/commit/71f9a3aee5841715feb6e608514388eb8c0036e5))
+* report a changed host failure before full recovery ([#86](https://github.com/maksimyugai/github-runners/issues/86)) ([7ed7c8f](https://github.com/maksimyugai/github-runners/commit/7ed7c8f535bd11ba8ed20fea19021a7df8b541e5))
+
 ## [1.8.0](https://github.com/maksimyugai/github-runners/compare/v1.7.1...v1.8.0) (2026-12-20)
 
 
