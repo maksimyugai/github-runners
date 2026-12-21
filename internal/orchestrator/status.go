@@ -115,10 +115,29 @@ func ReadStatus(path string) (Status, error) {
 // stale is when the status is too old to describe the present.
 const stale = time.Minute
 
+func (s Status) age(now time.Time) time.Duration {
+	return now.Sub(s.Updated).Round(time.Second)
+}
+
+// Check reports the same problems as the status table. A waiting standby
+// leaves the GitHub sessions to the primary.
+func (s Status) Check(now time.Time) error {
+	if age := s.age(now); age > stale {
+		return fmt.Errorf("status is stale (last updated %s ago)", age)
+	}
+	if !s.Waiting {
+		for _, p := range s.Pools {
+			if !p.Connected {
+				return fmt.Errorf("%s %s is disconnected from GitHub", p.Repo, p.Tier)
+			}
+		}
+	}
+	return nil
+}
+
 // PrintStatus writes s as a table. Without all, it leaves out idle repositories.
 func PrintStatus(w io.Writer, s Status, now time.Time, all bool) error {
-	age := now.Sub(s.Updated).Round(time.Second)
-	if age > stale {
+	if age := s.age(now); age > stale {
 		fmt.Fprintf(w, "⚠️ Last updated %s ago: the service is stopped, paused, or stuck.\n\n", age)
 	}
 	switch {

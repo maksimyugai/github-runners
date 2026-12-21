@@ -5,13 +5,14 @@
 //	orchestrator                               serve the repositories in GITHUB_REPOS
 //	orchestrator delete-scale-sets owner/repo  stop offering runners to a repository
 //	orchestrator test-alert                    send a test message
-//	orchestrator status [--all]                show what the service is doing
+//	orchestrator status [--all] [--check]      show what the service is doing
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -45,14 +46,7 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	// Before loading the configuration: reading a file needs none.
 	if len(args) > 0 && args[0] == "status" {
-		if len(args) > 2 || len(args) == 2 && args[1] != "--all" {
-			return errors.New("usage: orchestrator status [--all]")
-		}
-		s, err := orchestrator.ReadStatus(runner.StatusFile)
-		if err != nil {
-			return fmt.Errorf("no status, is the service running? %w", err)
-		}
-		return orchestrator.PrintStatus(os.Stdout, s, time.Now(), len(args) == 2)
+		return runStatus(os.Stdout, runner.StatusFile, args[1:], time.Now())
 	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -69,8 +63,33 @@ func run(ctx context.Context, args []string) error {
 		}
 		return alert.Telegram(cfg.TelegramToken, cfg.TelegramChat)(ctx, "✅ Alerts work")
 	default:
-		return errors.New("usage: orchestrator [delete-scale-sets owner/repo | test-alert | status [--all]]")
+		return errors.New("usage: orchestrator [delete-scale-sets owner/repo | test-alert | status [--all] [--check]]")
 	}
+}
+
+func runStatus(w io.Writer, path string, args []string, now time.Time) error {
+	var all, check bool
+	for _, arg := range args {
+		switch {
+		case arg == "--all" && !all:
+			all = true
+		case arg == "--check" && !check:
+			check = true
+		default:
+			return errors.New("usage: orchestrator status [--all] [--check]")
+		}
+	}
+	s, err := orchestrator.ReadStatus(path)
+	if err != nil {
+		return fmt.Errorf("no status, is the service running? %w", err)
+	}
+	if err := orchestrator.PrintStatus(w, s, now, all); err != nil {
+		return err
+	}
+	if check {
+		return s.Check(now)
+	}
+	return nil
 }
 
 func serve(ctx context.Context, cfg config.Config) error {

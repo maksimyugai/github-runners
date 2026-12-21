@@ -243,10 +243,12 @@ func TestStandbyResumesIfPrimaryDiesDuringHandover(t *testing.T) {
 func TestHandedOverJobsStartNoRunners(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := newFakeGitHub()
+		g.stats.TotalAssignedJobs = 1
 		laptop := newHost(t, g, config.Standby)
 		defer func() { laptop.stop() }()
+		laptop.engine.mu.Lock()
 		laptop.engine.failRepo = "o/a" // Its job keeps waiting on this host.
-		g.stats.TotalAssignedJobs = 1
+		laptop.engine.mu.Unlock()
 		after(3 * time.Minute)
 		_ = g.Request(t.Context())
 		after(requestEvery + 15*time.Second)

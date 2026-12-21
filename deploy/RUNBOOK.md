@@ -445,6 +445,13 @@ runners, the jobs that wait for one, and whether its connection to GitHub works.
 The service updates this every few seconds in `/tmp/github-runners-work/status.json`.
 A warning at the top means it stopped updating it.
 
+For scripts, run `podman exec github-runners-orchestrator-go /orchestrator status --check`.
+It prints the same table and exits with code 1 if the displayed age exceeds one
+minute or any scale set is disconnected. A standby waiting for the primary
+only needs a fresh status file. Add `--all` to include idle scale sets.
+A missing or unreadable file fails with or without `--check`. This checks the
+last snapshot only. It does not try to start a runner.
+
 ## Metrics
 
 With `METRICS_PORT` set in `orchestrator-go.env`, such as 9464, the orchestrator
