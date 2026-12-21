@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Test host updates and rollback
         run: bash tests/update-host.sh
+      - name: Test host failure notifications
+        run: bash tests/check-service.sh
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod

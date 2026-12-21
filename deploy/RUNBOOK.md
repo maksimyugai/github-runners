@@ -365,6 +365,11 @@ podman pause github-runners-orchestrator-go        # podman unpause to continue
 systemctl --user stop github-runners-check.timer   # then podman stop
 ```
 
+The check reports the first missing runner image it finds. If restoring that
+image reveals another missing image, the next check reports it too. It suppresses
+repeat alerts for the same missing image and sends one recovery message when
+all checks pass.
+
 Read what it did with `journalctl --user -u github-runners-check`.
 
 GitHub queues jobs whose `runs-on` labels have no available runner and fails

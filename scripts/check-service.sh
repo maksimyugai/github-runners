@@ -85,7 +85,8 @@ state="$(cat "${state_file}" 2>/dev/null || echo ok)"
 check
 
 if [[ -z "${now}" ]]; then
-  if [[ "${state}" == "reported" || "${state}" == "gave-up" ]]; then
+  # Older versions recorded gave-up without the failure reason.
+  if [[ "${state}" == "reported" || "${state}" == "gave-up" || "${state}" == gave-up:* ]]; then
     echo "works again"
     telegram_send "✅ Resolved: the orchestrator works again"
   fi
@@ -134,14 +135,16 @@ fi
 
 # The state changes only after the message was sent, so a failed one is
 # repeated next time.
-if [[ "${state}" == "gave-up" ]]; then
+# Fixing one missing runner image can expose another before a healthy check.
+if [[ "${state}" == "gave-up:${now}" ]]; then
   echo "${now}, already reported"
-elif [[ -n "${restartable}" ]] && ((count > 0)); then
+  exit 0
+fi
+if [[ -n "${restartable}" ]] && ((count > 0)); then
   echo "${now}, giving up after ${count} restarts"
   telegram_send "🚨 Jobs do not start: ${now}. It was restarted ${count} times in 24 hours, so it needs a look by hand"
-  echo gave-up >"${state_file}"
 else
   echo "${now}"
   telegram_send "⚠️ Jobs do not start: ${now}"
-  echo gave-up >"${state_file}"
 fi
+printf 'gave-up:%s\n' "${now}" >"${state_file}"
