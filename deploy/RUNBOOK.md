@@ -169,6 +169,12 @@ each part.
    cannot undo it with `sudo`. If it fails, the runner does not start. Containers
    that a `docker` tier job starts are not restricted. Update the runner images
    before you turn it on: with older ones, no job runs.
+   Each runner gets a bridge network of its own, named like its container and
+   deleted with it. On a shared bridge, a runner that exits can change the
+   gateway's MAC address, which cuts off the others for some seconds. Netavark
+   before 1.9 does not prevent this. Containers that a `docker` tier job starts
+   still share the engine's default network. On Docker, the default address pools
+   allow about 30 networks at a time, including those of other projects.
 4. Point the stack at your container engine. Copy `deploy/.env.example` to
    `deploy/.env` and set `HOST_DOCKER_SOCKET_PATH` to the same value there (for
    the orchestrator's own mount) and in `orchestrator-go.env` (for `docker` tier

@@ -53,6 +53,8 @@ func options(s Spec) client.ContainerCreateOptions {
 		Labels: map[string]string{labelManagedBy: managedBy, labelRepo: s.Repo, labelTier: s.Tier},
 	}
 	host := &container.HostConfig{
+		// Start creates this network, see createNetwork.
+		NetworkMode: container.NetworkMode(s.Name),
 		// Rootless Podman's default resolver setup fails intermittently under
 		// load; see the DNS entry in deploy/RUNBOOK.md.
 		DNS: []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("8.8.8.8")},

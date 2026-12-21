@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -70,23 +71,85 @@ func TestMemory(t *testing.T) {
 }
 
 func TestStart(t *testing.T) {
+	var request struct {
+		Name   string            `json:"name"`
+		DNS    *bool             `json:"dns_enabled"`
+		Labels map[string]string `json:"labels"`
+	}
 	e, api := newTestEngine(t, map[string]http.HandlerFunc{
+		"POST /libpod/networks/create": func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Error(err)
+			}
+			fmt.Fprint(w, `{}`)
+		},
+		"POST /containers/create":   reply(201, `{"Id":"c1"}`),
+		"POST /containers/c1/start": reply(204, ""),
+	})
+	s := baseSpec()
+	if err := e.Start(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"POST /libpod/networks/create", "POST /containers/create", "POST /containers/c1/start"}; !slices.Equal(api.calls, want) {
+		t.Errorf("calls = %v", api.calls)
+	}
+	if request.Name != s.Name || request.Labels[labelManagedBy] != managedBy {
+		t.Errorf("network = %+v", request)
+	}
+	if request.DNS == nil || *request.DNS {
+		t.Error("Podman's DNS proxy would replace the pinned resolvers")
+	}
+}
+
+func TestStartOnDocker(t *testing.T) {
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{
+		"POST /networks/create":     reply(201, `{"Id":"n1"}`),
 		"POST /containers/create":   reply(201, `{"Id":"c1"}`),
 		"POST /containers/c1/start": reply(204, ""),
 	})
 	if err := e.Start(context.Background(), baseSpec()); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"POST /containers/create", "POST /containers/c1/start"}; !slices.Equal(api.calls, want) {
+	if want := []string{"POST /libpod/networks/create", "POST /networks/create", "POST /containers/create", "POST /containers/c1/start"}; !slices.Equal(api.calls, want) {
+		t.Errorf("calls = %v", api.calls)
+	}
+}
+
+func TestStartWithoutNetworkCreatesNoContainer(t *testing.T) {
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{
+		"POST /libpod/networks/create": reply(500, `{"message":"no free subnet"}`),
+	})
+	err := e.Start(context.Background(), baseSpec())
+	if err == nil || !strings.Contains(err.Error(), "no free subnet") {
+		t.Errorf("err = %v", err)
+	}
+	if want := []string{"POST /libpod/networks/create"}; !slices.Equal(api.calls, want) {
+		t.Errorf("calls = %v", api.calls)
+	}
+}
+
+func TestStartRemovesNetworkWithoutContainer(t *testing.T) {
+	network := "DELETE /networks/" + baseSpec().Name
+	e, api := newTestEngine(t, map[string]http.HandlerFunc{
+		"POST /libpod/networks/create": reply(200, `{}`),
+		"POST /containers/create":      reply(500, `{"message":"no such image"}`),
+		network:                        reply(204, ""),
+	})
+	err := e.Start(context.Background(), baseSpec())
+	if err == nil || !strings.Contains(err.Error(), "no such image") {
+		t.Errorf("err = %v", err)
+	}
+	if !slices.Contains(api.calls, network) {
 		t.Errorf("calls = %v", api.calls)
 	}
 }
 
 func TestStartFailureRemovesContainerAndHidesJITConfig(t *testing.T) {
 	e, api := newTestEngine(t, map[string]http.HandlerFunc{
-		"POST /containers/create":   reply(201, `{"Id":"c1"}`),
-		"POST /containers/c1/start": reply(500, `{"message":"no such mount"}`),
-		"DELETE /containers/c1":     reply(204, ""),
+		"POST /libpod/networks/create": reply(200, `{}`),
+		"POST /containers/create":      reply(201, `{"Id":"c1"}`),
+		"POST /containers/c1/start":    reply(500, `{"message":"no such mount"}`),
+		"DELETE /containers/c1":        reply(204, ""),
 	})
 	s := baseSpec()
 	s.JITConfig = "SECRET"
@@ -94,7 +157,7 @@ func TestStartFailureRemovesContainerAndHidesJITConfig(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no such mount") || strings.Contains(err.Error(), "SECRET") {
 		t.Errorf("err = %v", err)
 	}
-	if !slices.Contains(api.calls, "DELETE /containers/c1") {
+	if !slices.Contains(api.calls, "DELETE /containers/c1") || !slices.Contains(api.calls, "DELETE /networks/"+s.Name) {
 		t.Errorf("calls = %v", api.calls)
 	}
 }
@@ -153,7 +216,8 @@ func TestRemoveStopsRunningContainerFirst(t *testing.T) {
 	if err := e.Remove(context.Background(), Container{ID: "a", Name: "shared-runner-x-1", State: Running}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"POST /containers/a/stop", "DELETE /containers/a"}; !slices.Equal(api.calls, want) {
+	want := []string{"POST /containers/a/stop", "DELETE /containers/a", "DELETE /networks/shared-runner-x-1", "POST /networks/prune"}
+	if !slices.Equal(api.calls, want) {
 		t.Errorf("calls = %v, want %v", api.calls, want)
 	}
 }
@@ -185,9 +249,32 @@ func TestRemoveDeletesOnlyLeftoversOfTheJob(t *testing.T) {
 		"POST /containers/whole/kill", "DELETE /containers/whole",
 		"POST /containers/inside/kill", "DELETE /containers/inside",
 		"DELETE /containers/a",
+		"DELETE /networks/shared-runner-x-1",
+		"POST /networks/prune",
 	}
 	if !slices.Equal(api.calls, want) {
 		t.Errorf("calls = %v, want %v", api.calls, want)
+	}
+}
+
+func TestRemoveReportsNetworkThatStays(t *testing.T) {
+	var filters string
+	e, _ := newTestEngine(t, map[string]http.HandlerFunc{
+		"DELETE /containers/a":               reply(204, ""),
+		"DELETE /networks/shared-runner-x-1": reply(409, `{"message":"in use"}`),
+		"POST /networks/prune": func(w http.ResponseWriter, r *http.Request) {
+			filters = r.URL.Query().Get("filters")
+			fmt.Fprint(w, `{}`)
+		},
+	})
+	e.workRoot = t.TempDir()
+	err := e.Remove(context.Background(), Container{ID: "a", Name: "shared-runner-x-1", State: Exited})
+	if err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Errorf("err = %v", err)
+	}
+	// Without an age, this could take the network of a runner about to start.
+	if !strings.Contains(filters, labelManagedBy+"="+managedBy) || !strings.Contains(filters, "until") {
+		t.Errorf("prune filters = %s", filters)
 	}
 }
 

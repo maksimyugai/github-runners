@@ -89,9 +89,15 @@ func (e *Engine) EnsureImage(ctx context.Context, image string) error {
 
 // Start creates and starts a runner, leaving nothing behind if that fails.
 func (e *Engine) Start(ctx context.Context, s Spec) error {
+	if err := e.createNetwork(ctx, s.Name); err != nil {
+		return fmt.Errorf("create network %s: %w", s.Name, err)
+	}
 	created, err := e.api.ContainerCreate(ctx, options(s))
 	if err != nil {
-		return fmt.Errorf("create container %s: %w", s.Name, err)
+		err = fmt.Errorf("create container %s: %w", s.Name, err)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return errors.Join(err, e.removeNetwork(cleanup, s.Name))
 	}
 	if _, err := e.api.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		err = fmt.Errorf("start container %s: %w", s.Name, err)
@@ -171,7 +177,7 @@ func (e *Engine) Result(ctx context.Context, id string, lines int) (int, string,
 }
 
 // Remove deletes a container, stopping it first if necessary, the containers its
-// job left behind, and its work folder. The runner empties the folder itself,
+// job left behind, its network, and its work folder. The runner empties the folder itself,
 // because its files belong to a user this process cannot act as.
 //
 // The container goes after the leftovers: while it exists, the caller sees it
@@ -199,13 +205,16 @@ func (e *Engine) Remove(ctx context.Context, c Container) error {
 	if err != nil && !errdefs.IsNotFound(err) {
 		return fmt.Errorf("remove container %s: %w", c.Name, err)
 	}
-	if workDir == "" {
-		return nil
+	var problems error
+	if c.Name != "" {
+		problems = e.removeNetwork(ctx, c.Name)
 	}
-	if err := os.Remove(workDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove work folder: %w", err)
+	if workDir != "" {
+		if err := os.Remove(workDir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			problems = errors.Join(problems, fmt.Errorf("remove work folder: %w", err))
+		}
 	}
-	return nil
+	return problems
 }
 
 // removeLeftovers deletes containers that a docker tier job started and did not

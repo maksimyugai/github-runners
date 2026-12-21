@@ -22,6 +22,9 @@ func TestOptionsGeneral(t *testing.T) {
 	if !slices.Equal(o.HostConfig.DNS, want) {
 		t.Errorf("dns = %v", o.HostConfig.DNS)
 	}
+	if o.HostConfig.NetworkMode != "shared-runner-example-bot-42" {
+		t.Errorf("network = %q, want one of its own", o.HostConfig.NetworkMode)
+	}
 	if o.HostConfig.AutoRemove {
 		t.Error("AutoRemove would hide the exit code")
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +119,79 @@ func TestRemoveIntegration(t *testing.T) {
 	}
 }
 
+// TestPeerExitIntegration checks that a runner keeps its gateway's MAC address
+// and its connections while other runners come and go. It needs internet access.
+func TestPeerExitIntegration(t *testing.T) {
+	e, err := NewEngine("unix://" + os.Getenv("RUNNER_SOCKET"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	run := func(name, script string) Container {
+		if err := e.createNetwork(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		c := Container{Name: name, State: Running}
+		t.Cleanup(func() { _ = e.removeNetwork(context.Background(), name) })
+		o := options(Spec{Name: name, Image: os.Getenv("RUNNER_IMAGE")})
+		o.Config.Labels = nil // A live orchestrator must ignore it.
+		o.Config.Entrypoint = []string{"bash", "-c", script}
+		o.HostConfig.Binds = nil
+		created, err := e.api.ContainerCreate(ctx, o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.ID = created.ID
+		t.Cleanup(func() {
+			_, _ = e.api.ContainerRemove(context.Background(), c.ID, client.ContainerRemoveOptions{Force: true})
+		})
+		if _, err := e.api.ContainerStart(ctx, c.ID, client.ContainerStartOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	survivor := run("gr-integration-survivor", `
+grep nameserver /etc/resolv.conf
+for _ in {1..40}; do
+  timeout 2 bash -c '</dev/tcp/1.1.1.1/443' || echo LOST
+  timeout 2 getent ahostsv4 github.com >/dev/null || echo NO-DNS
+  echo "mac=$(ip neigh show dev eth0 | grep -o 'lladdr [^ ]*')"
+  sleep 0.5
+done
+echo finished`)
+	for i := range 5 {
+		peer := run("gr-integration-peer-"+strconv.Itoa(i), "sleep 60")
+		_, _ = e.api.ContainerKill(ctx, peer.ID, client.ContainerKillOptions{Signal: "KILL"})
+		if err := e.Remove(ctx, peer); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.api.NetworkInspect(ctx, peer.Name, client.NetworkInspectOptions{}); err == nil {
+			t.Errorf("network %s remains", peer.Name)
+		}
+	}
+	wait := e.api.ContainerWait(ctx, survivor.ID, client.ContainerWaitOptions{})
+	select {
+	case <-wait.Result:
+	case err := <-wait.Error:
+		t.Fatal(err)
+	}
+	_, tail, err := e.Result(ctx, survivor.ID, 500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	macs := map[string]bool{}
+	for _, line := range strings.Split(tail, "\n") {
+		if strings.HasPrefix(line, "mac=lladdr") {
+			macs[line] = true
+		}
+	}
+	if len(macs) != 1 || strings.Contains(tail, "LOST") || strings.Contains(tail, "NO-DNS") ||
+		!strings.Contains(tail, "nameserver 1.1.1.1") || !strings.Contains(tail, "finished") {
+		t.Errorf("gateway addresses %v, output:\n%s", macs, tail)
+	}
+}
+
 // TestBlockLANIntegration runs a hostile job in place of the runner. It needs
 // internet access and an image built from this checkout.
 func TestBlockLANIntegration(t *testing.T) {
@@ -134,6 +208,8 @@ func TestBlockLANIntegration(t *testing.T) {
 		}
 		o := options(Spec{Name: name, Image: os.Getenv("RUNNER_IMAGE"), JITConfig: "x", BlockLAN: block})
 		o.Config.Labels = nil // A live orchestrator must ignore it.
+		// The peer must share a bridge with the probe, or it is out of reach anyway.
+		o.HostConfig.NetworkMode = ""
 		o.HostConfig.Binds = []string{file + ":/home/runner/actions-runner/run.sh:ro"}
 		c, err := e.api.ContainerCreate(ctx, o)
 		if err != nil {
