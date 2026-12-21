@@ -17,8 +17,14 @@ jobs:
           cache: false
       - name: Check formatting
         run: test -z "$(gofmt -l cmd internal)"
+      # Older runner images lack the C toolchain required by the race detector.
+      - name: Install Go race detector prerequisites on older runners
+        run: |
+          if ! command -v gcc >/dev/null || [ ! -f /usr/include/stdlib.h ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends gcc libc6-dev
+          fi
       - run: go vet ./...
-      # Without -race, which needs a C compiler that the runner image lacks.
-      - run: go test ./...
+      - run: go test -race ./...
       - name: Check for known vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

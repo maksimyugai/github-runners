@@ -57,11 +57,12 @@ Older specs describe the webhook service it replaced.
 
 ## Development
 
-Requires the Go version in `go.mod`.
+Use the Go version in `go.mod`. CI runs the race detector, which requires
+cgo and a C toolchain (`gcc` and `libc6-dev` on Ubuntu).
 
 ```bash
 go vet ./...
-go test ./...     # add -race if a C compiler is installed
+go test -race ./...
 ```
 
 ## Deploying

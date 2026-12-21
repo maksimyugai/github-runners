@@ -6,7 +6,7 @@ LABEL github-runners.image=true
 ARG DENO_VERSION=2.1.4
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      curl ca-certificates git iproute2 jq sudo unzip gnupg2 \
+      curl ca-certificates git iproute2 jq sudo unzip gnupg2 gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd -m -s /bin/bash runner \
