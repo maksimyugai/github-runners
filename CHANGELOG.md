@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.1](https://github.com/maksimyugai/github-runners/compare/v1.9.0...v1.9.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep the GHCR login across reboots and report refused update pulls ([#94](https://github.com/maksimyugai/github-runners/issues/94)) ([4c5305f](https://github.com/maksimyugai/github-runners/commit/4c5305f10f7ab836d3c036a1ea9b6291336f891d))
+* report a checkout that cannot fetch the private repository ([#97](https://github.com/maksimyugai/github-runners/issues/97)) ([9a4a811](https://github.com/maksimyugai/github-runners/commit/9a4a8115b7271a05faae7e7cb6e56ff0c95f772a))
+
 ## [1.9.0](https://github.com/maksimyugai/github-runners/compare/v1.8.0...v1.9.0) (2026-12-21)
 
 
