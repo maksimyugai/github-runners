@@ -109,9 +109,20 @@ CHECK_ONLY=1 ./scripts/install-host.sh # reports what is missing
 
 It needs rootless Podman with `podman-compose`, and starts the orchestrator,
 makes it come back after a reboot, and installs the timers of steps 9 to 11.
-Packages at GHCR that are not public need `podman login ghcr.io` with a token
-that has only `read:packages`, also for later updates. The steps below explain
-each part.
+Packages at GHCR that are not public need a login with a classic token that
+has only `read:packages`, also for later updates. GHCR does not accept
+fine-grained tokens. Keep the login in a file that survives a reboot:
+
+```bash
+podman login ghcr.io -u <github-user> --authfile ~/.config/containers/auth.json
+```
+
+A plain `podman login` writes to `/run/user/<uid>`, which a reboot clears. The
+service then keeps running, but updates cannot pull the next release, and
+`install-host.sh` reports this. Podman reads the runtime file first, so after a
+login there with an old token, remove `/run/user/<uid>/containers/auth.json`.
+When a token expires, log in again the same way. The steps below explain each
+part.
 
 1. Create a GitHub App ("shared-runner-orchestrator"):
    - Repository permissions: **Administration: Read and write** (GitHub has no

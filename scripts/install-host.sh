@@ -55,6 +55,15 @@ if command -v podman >/dev/null; then
       problem "the user session may not limit ${controller}, so limits for runners do not work"
   done
 fi
+# A plain `podman login` goes to XDG_RUNTIME_DIR, which a reboot clears. The
+# service keeps running on its images, but updates can no longer pull.
+auth_file="${XDG_CONFIG_HOME:-${HOME}/.config}/containers/auth.json"
+if [[ -z "${REGISTRY_AUTH_FILE:-}" ]] && command -v podman >/dev/null &&
+  podman login --get-login --authfile "${XDG_RUNTIME_DIR}/containers/auth.json" ghcr.io >/dev/null 2>&1 &&
+  ! podman login --get-login --authfile "${auth_file}" ghcr.io >/dev/null 2>&1 &&
+  ! podman login --get-login --authfile "${HOME}/.docker/config.json" ghcr.io >/dev/null 2>&1; then
+  problem "the login to ghcr.io is lost on reboot, and updates then fail. Run: podman login ghcr.io --authfile ${auth_file}"
+fi
 if [[ "$(stat -f -c %T /tmp)" == "tmpfs" ]]; then
   problem "/tmp is in memory, and docker tier jobs keep their files there. Put it on the disk with: sudo systemctl mask tmp.mount, then reboot"
 fi
@@ -101,7 +110,7 @@ for image in "${orchestrator}${tag:-${pinned}}" "$(setting IMAGE_RUNNER_BASE)" "
   podman image exists "${image}" && continue
   echo "Pulling ${image}"
   if ! podman pull --quiet "${image}"; then
-    echo "Cannot pull ${image}. Log in with 'podman login ghcr.io', or copy it from the other host:" >&2
+    echo "Cannot pull ${image}. Log in with 'podman login ghcr.io --authfile ${auth_file}', or copy it from the other host:" >&2
     echo "  podman save ${image} | ssh THIS_HOST podman load" >&2
     exit 1
   fi

@@ -160,14 +160,27 @@ main() {
     return 0
   fi
 
-  local name
+  local name image output
   for name in orchestrator-go runner-base runner-docker; do
+    image="${IMAGE_PREFIX}${name}:${latest}"
     # The host that ran the Publish images job has the images already.
-    if ! engine image exists "${IMAGE_PREFIX}${name}:${latest}" &&
-      { [[ -n "${DRY_RUN}" ]] || ! timeout 1800 "${CONTAINER_ENGINE}" pull --quiet "${IMAGE_PREFIX}${name}:${latest}"; }; then
-      echo "${IMAGE_PREFIX}${name}:${latest} is not on this host yet, trying next time."
+    engine image exists "${image}" && continue
+    if [[ -n "${DRY_RUN}" ]]; then
+      echo "${image} is not on this host yet, would pull it."
       return 0
     fi
+    if output="$(timeout 1800 "${CONTAINER_ENGINE}" pull --quiet "${image}" 2>&1)"; then
+      continue
+    fi
+    echo "${output}" >&2
+    # Without a login, GHCR refuses private images. Retrying does not help, and
+    # the host stays on the old version until someone logs in again.
+    if grep -qiE 'unauthorized|denied|forbidden|authentication required|status code 40[13]' <<<"${output}"; then
+      report_once "⚠️ Cannot update to ${latest}: GHCR refused to download ${name}. Log in again with a token that has read:packages: podman login ghcr.io --authfile ~/.config/containers/auth.json"
+    else
+      echo "${image} is not on this host yet, trying next time."
+    fi
+    return 0
   done
 
   if ! checkout_ready "${latest}"; then

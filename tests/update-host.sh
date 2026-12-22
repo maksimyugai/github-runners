@@ -27,6 +27,14 @@ set -eu
 case "$1 $2" in
   "container inspect") echo "${prefix}orchestrator-go:$(cat "$host/running")" ;;
   "image exists") [[ "$3" != "${missing:-}" ]] ;;
+  "pull --quiet")
+    echo "pull $3" >>"$host/pulls"
+    case "$scenario" in
+      unauthorized) echo 'Error: initializing source docker://'"$3"': unable to retrieve auth token: invalid username/password: unauthorized' >&2 ;;
+      *) echo 'Error: initializing source docker://'"$3"': reading manifest v1.1.0: manifest unknown' >&2 ;;
+    esac
+    exit 125
+    ;;
   *) exit 1 ;;
 esac
 ENGINE
@@ -73,7 +81,7 @@ update() {
     bash scripts/update-host.sh
 }
 
-for scenario in success standby disconnected stale rollback-failed missing-image; do
+for scenario in success standby disconnected stale rollback-failed missing-image unauthorized unpublished; do
   echo "Testing $scenario"
   host="$tmp/$scenario"
   git clone -q "$tmp/origin" "$host"
@@ -89,6 +97,7 @@ for scenario in success standby disconnected stale rollback-failed missing-image
   case "$scenario" in
     standby|stale) docker=local/custom:dev; new_docker="$docker" ;;
     missing-image) missing="${prefix}runner-base:v0.9.0" ;;
+    unauthorized|unpublished) missing="${prefix}orchestrator-go:v1.1.0" ;;
   esac
   printf 'IMAGE_RUNNER_BASE=%s\nIMAGE_RUNNER_DOCKER=%s\n' "${prefix}runner-base:v0.9.0" "$docker" >original
   printf 'IMAGE_RUNNER_BASE=%s\nIMAGE_RUNNER_DOCKER=%s\n' "${prefix}runner-base:v1.1.0" "$new_docker" >expected
@@ -121,6 +130,17 @@ for scenario in success standby disconnected stale rollback-failed missing-image
       [[ "$result" == 0 && ! -e recreates ]]
       grep -qF "$missing" state/update-reported
       cmp original deploy/orchestrator-go.env
+      ;;
+    unauthorized)
+      [[ "$result" == 0 && ! -e recreates ]]
+      grep -q 'podman login ghcr.io --authfile' state/update-reported
+      reported="$(cat state/update-reported)"
+      update
+      # The next run does not report it again.
+      [[ "$(wc -l <pulls)" == 2 && "$(cat state/update-reported)" == "$reported" ]]
+      ;;
+    unpublished)
+      [[ "$result" == 0 && ! -e recreates && ! -e state/update-reported ]]
       ;;
   esac
   [[ "$(git rev-parse HEAD)" == "$(git rev-parse "$(cat running)")" ]]
