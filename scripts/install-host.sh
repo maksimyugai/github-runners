@@ -64,6 +64,11 @@ if [[ -z "${REGISTRY_AUTH_FILE:-}" ]] && command -v podman >/dev/null &&
   ! podman login --get-login --authfile "${HOME}/.docker/config.json" ghcr.io >/dev/null 2>&1; then
   problem "the login to ghcr.io is lost on reboot, and updates then fail. Run: podman login ghcr.io --authfile ${auth_file}"
 fi
+# Updates look for releases in the checkout's origin, a private repository.
+if command -v git >/dev/null &&
+  ! fetch_error="$(GIT_TERMINAL_PROMPT=0 timeout 60 git -C "${repo_dir}" ls-remote --exit-code origin HEAD 2>&1 >/dev/null)"; then
+  problem "this checkout cannot read its origin, so updates cannot find releases (${fetch_error##*$'\n'}). Give it a read-only deploy key and an SSH origin, see deploy/RUNBOOK.md"
+fi
 if [[ "$(stat -f -c %T /tmp)" == "tmpfs" ]]; then
   problem "/tmp is in memory, and docker tier jobs keep their files there. Put it on the disk with: sudo systemctl mask tmp.mount, then reboot"
 fi

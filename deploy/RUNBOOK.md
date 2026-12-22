@@ -97,10 +97,16 @@ the private one.
 
 ## One-time setup
 
-On a further host, with the GitHub App in place, a script does most of this:
+On a further host, with the GitHub App in place, a script does most of this.
+The repository is private, and updates fetch it every day, so give the host a
+deploy key without write access. It can read only this repository, unlike a
+personal token. Add `~/.ssh/github_deploy.pub` under Settings → Deploy keys,
+then clone:
 
 ```bash
-git clone https://github.com/maksimyugai/github-runners && cd github-runners
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/github_deploy
+git clone -c core.sshCommand="ssh -i ~/.ssh/github_deploy -o IdentitiesOnly=yes" \
+  git@github.com:maksimyugai/github-runners.git && cd github-runners
 cp deploy/orchestrator-go.env.example deploy/orchestrator-go.env
 chmod 600 deploy/orchestrator-go.env   # then fill it in, see step 3
 CHECK_ONLY=1 ./scripts/install-host.sh # reports what is missing
@@ -121,8 +127,19 @@ A plain `podman login` writes to `/run/user/<uid>`, which a reboot clears. The
 service then keeps running, but updates cannot pull the next release, and
 `install-host.sh` reports this. Podman reads the runtime file first, so after a
 login there with an old token, remove `/run/user/<uid>/containers/auth.json`.
-When a token expires, log in again the same way. The steps below explain each
-part.
+When a token expires, log in again the same way.
+
+So a host needs two credentials for updates: the deploy key to read the
+repository and the ghcr.io login to pull images. `install-host.sh` checks both,
+and the daily update reports in Telegram when GitHub or GHCR refuses one. For a
+checkout that already exists with an HTTPS origin, add the key and switch it:
+
+```bash
+git config core.sshCommand "ssh -i ~/.ssh/github_deploy -o IdentitiesOnly=yes"
+git remote set-url origin git@github.com:maksimyugai/github-runners.git
+```
+
+The steps below explain each part.
 
 1. Create a GitHub App ("shared-runner-orchestrator"):
    - Repository permissions: **Administration: Read and write** (GitHub has no
@@ -438,16 +455,18 @@ random.
 
 1. Install the GitHub App on it.
 2. Add it to `GITHUB_REPOS` in `orchestrator-go.env`. `tiers` lists the
-   `runs-on` labels its workflows use.
-3. Recreate the orchestrator with the command from step 6 above. Running jobs are
-   not interrupted.
+   `runs-on` labels its workflows use. With [two hosts](#two-hosts), do this on
+   both: the file is not in Git, and a standby without the repository leaves
+   its jobs waiting while the primary is away.
+3. Recreate the orchestrator with the command from step 6 above, on each host.
+   Running jobs are not interrupted.
 4. Change `runs-on` in its workflows. Public repositories need the fork-safe form
    above. Start with CI, and move production deploys last.
 5. Run a workflow and check `podman logs github-runners-orchestrator-go` for
    `runner started` and `job completed`.
 
 **To stop serving a repository,** change its `runs-on` back, remove it from
-`GITHUB_REPOS`, and recreate the orchestrator. Then delete its scale sets with
+`GITHUB_REPOS` on every host, and recreate the orchestrator. Then delete its scale sets with
 `podman exec github-runners-orchestrator-go /orchestrator delete-scale-sets
 owner/repo`.
 

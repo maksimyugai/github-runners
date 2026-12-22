@@ -14,7 +14,7 @@
 # delete ~/.local/state/github-runners/update-failed.
 #
 # It does nothing when the orchestrator is not running a release, the checkout
-# has changes, the release images cannot be pulled, or the release is a
+# cannot fetch or has changes, the release images cannot be pulled, or the release is a
 # new major version, which may need new settings. Those cases are reported once
 # in Telegram if it is set up.
 set -euo pipefail
@@ -138,13 +138,23 @@ main() {
     return 0
   fi
 
-  local current latest
+  local current latest output
   current="$(running_tag)"
   if ! [[ "${current}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "The orchestrator does not run a release (${current:-not running}), leaving it alone."
     return 0
   fi
-  git fetch --quiet --tags origin
+  if ! output="$(GIT_TERMINAL_PROMPT=0 git fetch --quiet --tags origin 2>&1)"; then
+    echo "${output}" >&2
+    # GitHub turns away a checkout without access to the private repository.
+    # Retrying does not help, unlike a host that is offline for a while.
+    if grep -qiE 'could not read (username|password)|permission denied \(publickey|authentication failed|repository not found|error: 40[13]' <<<"${output}"; then
+      report_once "⚠️ Cannot look for updates: GitHub refused to let ${repo_dir} fetch the repository. Give the checkout a read-only deploy key and an SSH origin, see deploy/RUNBOOK.md."
+    else
+      echo "Cannot fetch from origin, trying next time."
+    fi
+    return 0
+  fi
   latest="$(git tag --list 'v*' --merged origin/main --sort=-v:refname |
     awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found = 1 }')"
   if [[ -z "${latest}" || "$(printf '%s\n' "${current}" "${latest}" | sort -V | tail -1)" == "${current}" ]]; then
@@ -160,7 +170,7 @@ main() {
     return 0
   fi
 
-  local name image output
+  local name image
   for name in orchestrator-go runner-base runner-docker; do
     image="${IMAGE_PREFIX}${name}:${latest}"
     # The host that ran the Publish images job has the images already.

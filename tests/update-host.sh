@@ -70,18 +70,27 @@ fi
 echo "{\"waiting\":$waiting,\"pools\":[{\"connected\":$connected}]}" >"$STATUS_FILE"
 touch -d '+5 seconds' "$STATUS_FILE"
 SLEEP
+# Stands in for ssh to GitHub: a checkout without a deploy key, or a host offline.
+cat >"$tmp/bin/fake-ssh" <<'SSH'
+#!/usr/bin/env bash
+case "$scenario" in
+  unfetchable) echo 'git@github.com: Permission denied (publickey).' >&2 ;;
+  offline) echo 'ssh: Could not resolve hostname github.com: Temporary failure in name resolution' >&2 ;;
+esac
+exit 255
+SSH
 chmod +x "$tmp/bin/"*
 export prefix=ghcr.io/maksimyugai/github-runners-
 export PATH="$tmp/bin:$PATH"
 update() {
-  env -i HOME="$tmp" PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file \
+  env -i HOME="$tmp" PATH="$PATH" GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=file:ssh \
     host="$host" scenario="$scenario" prefix="$prefix" missing="$missing" \
     STATUS_FILE="$host/status" STATE_DIRECTORY="$host/state" \
     CONTAINER_ENGINE="$tmp/bin/engine" MAX_WAIT_MINUTES=0 VERIFY_SECONDS=2 \
     bash scripts/update-host.sh
 }
 
-for scenario in success standby disconnected stale rollback-failed missing-image unauthorized unpublished; do
+for scenario in success standby disconnected stale rollback-failed missing-image unauthorized unpublished unfetchable offline; do
   echo "Testing $scenario"
   host="$tmp/$scenario"
   git clone -q "$tmp/origin" "$host"
@@ -98,6 +107,10 @@ for scenario in success standby disconnected stale rollback-failed missing-image
     standby|stale) docker=local/custom:dev; new_docker="$docker" ;;
     missing-image) missing="${prefix}runner-base:v0.9.0" ;;
     unauthorized|unpublished) missing="${prefix}orchestrator-go:v1.1.0" ;;
+    unfetchable|offline)
+      git remote set-url origin git@github.com:maksimyugai/github-runners.git
+      git config core.sshCommand "$tmp/bin/fake-ssh"
+      ;;
   esac
   printf 'IMAGE_RUNNER_BASE=%s\nIMAGE_RUNNER_DOCKER=%s\n' "${prefix}runner-base:v0.9.0" "$docker" >original
   printf 'IMAGE_RUNNER_BASE=%s\nIMAGE_RUNNER_DOCKER=%s\n' "${prefix}runner-base:v1.1.0" "$new_docker" >expected
@@ -139,8 +152,17 @@ for scenario in success standby disconnected stale rollback-failed missing-image
       # The next run does not report it again.
       [[ "$(wc -l <pulls)" == 2 && "$(cat state/update-reported)" == "$reported" ]]
       ;;
-    unpublished)
+    unpublished|offline)
       [[ "$result" == 0 && ! -e recreates && ! -e state/update-reported ]]
+      ;;
+    unfetchable)
+      [[ "$result" == 0 && ! -e recreates ]]
+      grep -q 'read-only deploy key' state/update-reported
+      reported="$(cat state/update-reported)"
+      touch -d '1 hour ago' state/update-reported
+      update
+      # The next run does not report it again.
+      [[ "$(stat -c %Y state/update-reported)" -lt "$(date -d '1 minute ago' +%s)" && "$(cat state/update-reported)" == "$reported" ]]
       ;;
   esac
   [[ "$(git rev-parse HEAD)" == "$(git rev-parse "$(cat running)")" ]]
