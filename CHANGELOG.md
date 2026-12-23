@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.10.0](https://github.com/maksimyugai/github-runners/compare/v1.9.1...v1.10.0) (2026-12-23)
+
+
+### Features
+
+* cache Rust toolchains and crates in runner volumes ([#101](https://github.com/maksimyugai/github-runners/issues/101)) ([4b7f661](https://github.com/maksimyugai/github-runners/commit/4b7f6612d06707ddb97da7e1a5773ba4378547a8))
+
+
+### Bug Fixes
+
+* wait for the orchestrator to start before an update after a boot ([#99](https://github.com/maksimyugai/github-runners/issues/99)) ([ca82b7d](https://github.com/maksimyugai/github-runners/commit/ca82b7d3cb5a6d88f27d0b74c368068ed9853f17))
+
 ## [1.9.1](https://github.com/maksimyugai/github-runners/compare/v1.9.0...v1.9.1) (2026-12-22)
 
 
