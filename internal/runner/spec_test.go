@@ -55,6 +55,8 @@ func TestOptionsCachePools(t *testing.T) {
 			"npm-cache" + tt.suffix + ":/home/runner/.npm",
 			"playwright-cache" + tt.suffix + ":/home/runner/.cache/ms-playwright",
 			"toolcache-cache" + tt.suffix + ":/opt/hostedtoolcache",
+			"cargo-cache" + tt.suffix + ":/home/runner/.cargo",
+			"rustup-cache" + tt.suffix + ":/home/runner/.rustup",
 		}
 		if got := options(s).HostConfig.Binds; !slices.Equal(got, want) {
 			t.Errorf("tier=%s private=%v: binds = %v, want %v", tt.tier, tt.private, got, want)
@@ -92,7 +94,7 @@ func TestOptionsIgnoresSocketSettingsWithoutSocket(t *testing.T) {
 	s := baseSpec()
 	s.SocketGID, s.WorkDir = "988", "/tmp/github-runners-work/x"
 	o := options(s)
-	if len(o.HostConfig.Binds) != 4 || len(o.HostConfig.GroupAdd) != 0 || len(o.Config.Env) != 1 {
+	if len(o.HostConfig.Binds) != 6 || len(o.HostConfig.GroupAdd) != 0 || len(o.Config.Env) != 1 {
 		t.Errorf("socket settings leaked: %v %v", o.HostConfig.Binds, o.HostConfig.GroupAdd)
 	}
 }

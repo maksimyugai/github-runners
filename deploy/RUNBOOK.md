@@ -63,8 +63,8 @@ Fixed in the same pass as example-web's rollout.
 ## Cache pool isolation
 
 Every job's cache mounts (`~/.cache/deno`, `~/.npm`, `~/.cache/ms-playwright`,
-`/opt/hostedtoolcache`) are backed by one of **four separate named-volume
-pools**, chosen per job by a suffix on the volume names:
+`/opt/hostedtoolcache`, `~/.cargo`, `~/.rustup`) are backed by one of **four
+separate named-volume pools**, chosen per job by a suffix on the volume names:
 
 | Repository                                      | `general`, `docker` | `deploy`         |
 | ----------------------------------------------- | ------------------- | ---------------- |
@@ -76,6 +76,16 @@ cache without verifying them. Otherwise a compromised dependency in any CI job
 could replace `deno` or `node` there, and the next deploy would run it with
 production credentials. Keep jobs that execute third-party code but need no
 production access, such as tests, out of the `deploy` tier where possible.
+
+The image has no Rust. A job installs it with rustup into `~/.cargo` and
+`~/.rustup`, and the next job of the same pool finds the toolchain and the
+downloaded crates there. Install rustup only when `command -v rustup` finds
+none, then run `rustup toolchain install`, which takes seconds once the volume
+has it. `~/.cargo/bin` comes last on PATH, so a binary that a job leaves there
+cannot replace a system tool. Build folders (`target`) are not cached: a shared
+one would lock parallel jobs and mix the builds of different repositories.
+Prefer this to `Swatinem/rust-cache`, whose upload to the GitHub cache took
+longer than the build itself here.
 
 This does not contain the `docker` tier. Its jobs control the host's container
 engine, so they can reach every volume and the orchestrator's GitHub App key. Use

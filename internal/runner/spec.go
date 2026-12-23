@@ -63,6 +63,8 @@ func options(s Spec) client.ContainerCreateOptions {
 			"npm-cache" + pool + ":/home/runner/.npm",
 			"playwright-cache" + pool + ":/home/runner/.cache/ms-playwright",
 			"toolcache-cache" + pool + ":/opt/hostedtoolcache",
+			"cargo-cache" + pool + ":/home/runner/.cargo",
+			"rustup-cache" + pool + ":/home/runner/.rustup",
 		},
 	}
 	host.NanoCPUs = int64(s.CPUs) * 1e9

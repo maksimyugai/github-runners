@@ -99,7 +99,7 @@ prune_images() {
 }
 
 for pool in "" -public -deploy -public-deploy; do
-  for cache in deno npm playwright toolcache; do
+  for cache in deno npm playwright toolcache cargo rustup; do
     prune_volume "${cache}-cache${pool}"
   done
 done

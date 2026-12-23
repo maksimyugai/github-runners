@@ -59,7 +59,11 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o 
     && rm -rf /var/lib/apt/lists/*
 
 RUN mkdir -p /home/runner/.cache/deno /home/runner/.npm /home/runner/.cache/ms-playwright \
+      /home/runner/.cargo/bin /home/runner/.rustup \
     && chown -R runner:runner /home/runner
+# Jobs install Rust with rustup into the cargo and rustup cache volumes. Last on
+# PATH, so a binary that a job leaves in the volume cannot replace a system tool.
+ENV PATH=$PATH:/home/runner/.cargo/bin
 
 # actions/setup-node (and other setup-* actions) cache downloaded toolchains
 # here. Outside /home/runner, so it needs its own chown.
