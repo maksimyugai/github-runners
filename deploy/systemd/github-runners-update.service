@@ -1,5 +1,7 @@
 [Unit]
 Description=Update github-runners to the newest release
+# After a boot, wait until the orchestrator has been started again.
+After=podman-restart.service
 
 [Service]
 Type=oneshot

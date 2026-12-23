@@ -25,7 +25,14 @@ cat >"$tmp/bin/engine" <<'ENGINE'
 #!/usr/bin/env bash
 set -eu
 case "$1 $2" in
-  "container inspect") echo "${prefix}orchestrator-go:$(cat "$host/running")" ;;
+  "container inspect")
+    # At boot the container exists, but podman-restart has not started it yet.
+    if [[ "$scenario" == booting && ! -e "$host/booted" ]]; then
+      touch "$host/booted"
+      exit 0
+    fi
+    echo "${prefix}orchestrator-go:$(cat "$host/running")"
+    ;;
   "image exists") [[ "$3" != "${missing:-}" ]] ;;
   "pull --quiet")
     echo "pull $3" >>"$host/pulls"
@@ -57,6 +64,8 @@ COMPOSE
 cat >"$tmp/bin/sleep" <<'SLEEP'
 #!/usr/bin/env bash
 set -eu
+# The wait for the orchestrator to start after a boot.
+[[ "$1" == 2 ]] && exit 0
 [[ "$1" == 5 ]]
 connected=true
 waiting=false
@@ -90,7 +99,7 @@ update() {
     bash scripts/update-host.sh
 }
 
-for scenario in success standby disconnected stale rollback-failed missing-image unauthorized unpublished unfetchable offline; do
+for scenario in success booting standby disconnected stale rollback-failed missing-image unauthorized unpublished unfetchable offline; do
   echo "Testing $scenario"
   host="$tmp/$scenario"
   git clone -q "$tmp/origin" "$host"
@@ -119,7 +128,7 @@ for scenario in success standby disconnected stale rollback-failed missing-image
   result=0
   update || result=$?
   case "$scenario" in
-    success|standby)
+    success|booting|standby)
       [[ "$result" == 0 && "$(cat recreates)" == v1.1.0 && ! -e state/update-failed ]]
       cmp expected v1.1.0.env
       cmp expected deploy/orchestrator-go.env

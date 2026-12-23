@@ -1,5 +1,7 @@
 [Unit]
 Description=Free disk space used by github-runners
+# After a boot, wait until the orchestrator has been started again.
+After=podman-restart.service
 
 [Service]
 Type=oneshot

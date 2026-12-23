@@ -22,6 +22,7 @@ set -euo pipefail
 DRY_RUN="${DRY_RUN:-}"
 MAX_WAIT_MINUTES="${MAX_WAIT_MINUTES:-120}"
 VERIFY_SECONDS="${VERIFY_SECONDS:-120}"
+START_WAIT_SECONDS="${START_WAIT_SECONDS:-300}"
 CONTAINER="${CONTAINER:-github-runners-orchestrator-go}"
 STATUS_FILE="${STATUS_FILE:-/tmp/github-runners-work/status.json}"
 STATE_DIRECTORY="${STATE_DIRECTORY:-${XDG_STATE_HOME:-${HOME}/.local/state}/github-runners}"
@@ -34,7 +35,7 @@ source "${repo_dir}/scripts/telegram.sh"
 # shellcheck source=scripts/recreate.sh
 source "${repo_dir}/scripts/recreate.sh"
 
-for setting in MAX_WAIT_MINUTES VERIFY_SECONDS; do
+for setting in MAX_WAIT_MINUTES VERIFY_SECONDS START_WAIT_SECONDS; do
   if ! [[ "${!setting}" =~ ^[0-9]+$ ]]; then
     echo "${setting} must be a number, got '${!setting}'." >&2
     exit 1
@@ -140,6 +141,16 @@ main() {
 
   local current latest output
   current="$(running_tag)"
+  # After a boot the timer catches up at the same moment as
+  # podman-restart.service, which starts the orchestrator a little later.
+  if [[ -z "${current}" ]] && engine container inspect "${CONTAINER}" >/dev/null 2>&1; then
+    echo "The orchestrator is not running yet, waiting up to ${START_WAIT_SECONDS} seconds for it to start."
+    local start_deadline=$((SECONDS + START_WAIT_SECONDS))
+    while [[ -z "${current}" ]] && ((SECONDS < start_deadline)); do
+      sleep 2
+      current="$(running_tag)"
+    done
+  fi
   if ! [[ "${current}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "The orchestrator does not run a release (${current:-not running}), leaving it alone."
     return 0
