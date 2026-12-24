@@ -1,14 +1,33 @@
 # github-runners
 
-[![CI](https://github.com/maksimyugai/github-runners/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/maksimyugai/github-runners/actions/workflows/ci.yml)
-[![Publish images](https://github.com/maksimyugai/github-runners/actions/workflows/publish-images.yml/badge.svg)](https://github.com/maksimyugai/github-runners/actions/workflows/publish-images.yml)
-[![release-please](https://github.com/maksimyugai/github-runners/actions/workflows/release-please.yml/badge.svg)](https://github.com/maksimyugai/github-runners/actions/workflows/release-please.yml)
+[![CI](https://github.com/maksimyugai/github-runners/actions/workflows/ci.yml/badge.svg?event=pull_request)](../../actions/workflows/ci.yml)
+[![Publish images](https://github.com/maksimyugai/github-runners/actions/workflows/publish-images.yml/badge.svg)](../../actions/workflows/publish-images.yml)
+[![release-please](https://github.com/maksimyugai/github-runners/actions/workflows/release-please.yml/badge.svg)](../../actions/workflows/release-please.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
-A shared self-hosted GitHub Actions runner service for the `iumalabs` and
-`maksimyugai` projects, which ran out of GitHub Actions minutes. It replaces
-GitHub-hosted runners with a pool of ephemeral containers on the operator's own
-hardware.
+Self-hosted GitHub Actions runners for several repositories, on your own
+hardware. Each job runs in a fresh container that is removed afterwards, and
+one small Go service manages them all through GitHub's runner scale sets. It
+needs rootless Podman or Docker, a GitHub App, and no inbound network access.
+
+## Features
+
+- **One container per job.** A runner registers, runs exactly one job and is
+  removed, so no job sees what the previous one left behind.
+- **Runner tiers** chosen with `runs-on`: `general` for most CI, `docker` for
+  jobs that need a container engine, and `deploy` for jobs with production
+  credentials.
+- **Shared caches** for dependencies, browsers and toolchains, kept in volumes.
+  Private and public repositories, and the `deploy` tier, get separate volumes,
+  so that a CI job cannot change what a deploy runs.
+- **Limits** per runner (CPU, memory), per tier, and in total.
+- **Two hosts**, such as a server and a laptop: the standby takes over within
+  minutes when the primary goes away and gives the jobs back when it returns.
+- **A runner switch**: one workflow moves every served repository to
+  GitHub-hosted runners when no host is available, and back.
+- **Daily self-update** to the newest release, going back to the previous one
+  if the new version does not start, with optional Telegram alerts and
+  Prometheus metrics.
 
 ## How it works
 
@@ -25,20 +44,30 @@ GitHub (job queue of each scale set)
                          → actions/runner: registers, runs one job, exits
 ```
 
-Three runner tiers, selected via `runs-on: [self-hosted, <tier>]` in each
-project's own workflow files:
+| Tier      | Used for                                                                     | Image                                                       |
+| --------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `general` | formatting, linting, tests and builds: most CI jobs                          | `runner-base`                                               |
+| `docker`  | jobs that need a container engine, such as `docker run` or `container:` jobs | `runner-docker` (adds the Docker CLI and the host's socket) |
+| `deploy`  | jobs that change production, such as deploys and database migrations         | `runner-base`                                               |
 
-| Tier      | Used for                                                                                            | Image                                                               |
-| --------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `general` | fmt/lint/typecheck/test/build — most CI jobs                                                        | `runner-base`                                                       |
-| `docker`  | jobs needing a Docker daemon (e.g. a `docker run`-based scanner, a native Actions `container:` job) | `runner-docker` (adds the Docker CLI, talks to the _host's_ socket) |
-| `deploy`  | production-mutating jobs (D1 migrations, `wrangler deploy`)                                         | `runner-base`                                                       |
+A workflow picks a tier with `runs-on: [self-hosted, <tier>]`.
 
-Dependencies, browsers, and tools are cached in volumes shared between projects.
-Private and public repositories use separate volumes, and so does the `deploy`
-tier, so that a CI job cannot change what a production deploy runs.
+## Security
 
-## Repo layout
+These runners are not a hardened sandbox. The runner user has `sudo` inside its
+container, and the `docker` tier reaches the host's container engine. Never let
+a fork's pull request run on them. Public repositories need the fork-safe
+`runs-on` form and approval of outside contributors' runs, both described in
+[`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
+
+## Getting started
+
+[`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) covers creating the GitHub App,
+setting up a host with `scripts/install-host.sh`, serving a repository,
+running two hosts, updates, alerts, metrics and troubleshooting. The images are
+published to GHCR with every release.
+
+## Repository layout
 
 ```
 cmd/orchestrator/     entry point, and the delete-scale-sets command
@@ -49,16 +78,15 @@ internal/
   orchestrator/       scale set sessions and the reconcile loop
   runner/             runner containers
 docker/
-  runner-base/        the general/deploy-tier image (actions/runner + Deno + git + gh)
-  runner-docker/      runner-base + Docker CLI, for the docker tier
-scripts/              runner version update, cache pruning
-deploy/               Compose file, settings templates, RUNBOOK.md
-docs/                 requirements, project briefs, design specs and plans
+  runner-base/        the general and deploy tier image (actions/runner, Deno, git, gh)
+  runner-docker/      runner-base and the Docker CLI, for the docker tier
+scripts/              host setup, updates, health checks, cache pruning, runner switch
+deploy/               Compose file, settings templates, systemd units, RUNBOOK.md
+docs/                 design specs and plans
 ```
 
 The current design is
 [Go orchestrator on runner scale sets](docs/superpowers/specs/2026-12-16-go-scaleset-orchestrator-design.md).
-Older specs describe the webhook service it replaced.
 
 ## Development
 
@@ -68,17 +96,14 @@ cgo and a C toolchain (`gcc` and `libc6-dev` on Ubuntu).
 ```bash
 go vet ./...
 go test -race ./...
+bash tests/update-host.sh
+bash tests/check-service.sh
+bash tests/switch-runners.sh
 ```
 
-Run `bash tests/update-host.sh` on Linux with Git, jq, flock and GNU coreutils
-to test automatic updates and rollback. It uses temporary local repositories
-and simulates the container engine and Compose. It needs no running service
-or network access.
-
-## Deploying
-
-See [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) for setting up the GitHub App,
-starting the service, updating it, and adding a repository.
+The Bash tests need Linux with Git, jq, flock and GNU coreutils. They use
+temporary local repositories and fake the container engine, Compose and `gh`,
+so they need no running service or network access.
 
 ## License
 
