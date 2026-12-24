@@ -1,5 +1,10 @@
 # github-runners
 
+[![CI](https://github.com/maksimyugai/github-runners/actions/workflows/ci.yml/badge.svg?event=pull_request)](https://github.com/maksimyugai/github-runners/actions/workflows/ci.yml)
+[![Publish images](https://github.com/maksimyugai/github-runners/actions/workflows/publish-images.yml/badge.svg)](https://github.com/maksimyugai/github-runners/actions/workflows/publish-images.yml)
+[![release-please](https://github.com/maksimyugai/github-runners/actions/workflows/release-please.yml/badge.svg)](https://github.com/maksimyugai/github-runners/actions/workflows/release-please.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+
 A shared self-hosted GitHub Actions runner service for the `iumalabs` and
 `maksimyugai` projects, which ran out of GitHub Actions minutes. It replaces
 GitHub-hosted runners with a pool of ephemeral containers on the operator's own
@@ -74,3 +79,13 @@ or network access.
 
 See [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) for setting up the GitHub App,
 starting the service, updating it, and adding a repository.
+
+## License
+
+Copyright (C) 2026 Max Yugai.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License, version 3, as published by
+the Free Software Foundation. See [`LICENSE`](LICENSE).
+
+SPDX-License-Identifier: AGPL-3.0-only
