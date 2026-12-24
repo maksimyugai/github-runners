@@ -1,0 +1,67 @@
+# Moves the jobs of every served repository to GitHub-hosted runners, or back.
+# Press it when both hosts are off (deploy/RUNBOOK.md, "Both hosts are off").
+name: Switch runners
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Where the jobs of every served repository run
+        type: choice
+        required: true
+        options:
+          - hosted
+          - self-hosted
+
+permissions:
+  contents: read
+
+# A second press waits for the first, so the repositories never end up mixed.
+concurrency:
+  group: switch-runners
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    # The self-hosted runners may be the ones that are off.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # One token per installation: each reaches only its own owner's
+      # repositories. A failure for one owner must not stop the other.
+      - uses: actions/create-github-app-token@v3
+        id: maksimyugai
+        if: ${{ !cancelled() }}
+        with:
+          client-id: ${{ vars.RUNNER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNER_APP_PRIVATE_KEY }}
+          owner: maksimyugai
+
+      - uses: actions/create-github-app-token@v3
+        id: iumalabs
+        if: ${{ !cancelled() }}
+        with:
+          client-id: ${{ vars.RUNNER_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RUNNER_APP_PRIVATE_KEY }}
+          owner: iumalabs
+
+      - name: Switch maksimyugai repositories
+        if: ${{ !cancelled() && steps.maksimyugai.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.maksimyugai.outputs.token }}
+          MODE: ${{ inputs.mode }}
+        run: bash scripts/switch-runners.sh "$MODE" | sed "s/^/- /" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Switch iumalabs repositories
+        if: ${{ !cancelled() && steps.iumalabs.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ steps.iumalabs.outputs.token }}
+          MODE: ${{ inputs.mode }}
+        run: bash scripts/switch-runners.sh "$MODE" | sed "s/^/- /" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remind to switch back
+        if: ${{ !cancelled() && inputs.mode == 'hosted' }}
+        run: |
+          echo "Private repositories now spend GitHub Actions minutes." \
+            "Run this workflow with self-hosted once a host is back." >>"$GITHUB_STEP_SUMMARY"

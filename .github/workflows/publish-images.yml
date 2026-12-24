@@ -39,7 +39,7 @@ env:
 
 jobs:
   publish:
-    runs-on: [self-hosted, docker]
+    runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "docker"]') }}
     steps:
       - uses: actions/checkout@v7
 

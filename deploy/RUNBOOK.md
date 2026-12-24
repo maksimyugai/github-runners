@@ -26,12 +26,13 @@ PRs and pushes to main are trusted — the author already has write access or th
 code is already merged) or a fork (untrusted — falls back to GitHub-hosted):
 
 ```yaml
-runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
+runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.RUNNER_MODE == 'hosted') && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
 ```
 
 Swap the tier label (`general`/`docker`/`deploy`) in the `fromJSON(...)` array
-per job. `push` events have no `pull_request` context, so the condition is
-always false for them — pushes to main always get the self-hosted runner.
+per job. `push` events have no `pull_request` context, so the fork part is
+always false for them: pushes to main get the self-hosted runner unless the
+[runner switch](#both-hosts-are-off) says otherwise.
 
 **This condition is not a security boundary.** It keeps ordinary fork PRs off
 these runners, but GitHub reads the workflow from the PR itself, so a fork can
@@ -417,10 +418,8 @@ all checks pass.
 Read what it did with `journalctl --user -u github-runners-check`.
 
 GitHub queues jobs whose `runs-on` labels have no available runner and fails
-them after 24 hours. For CI that can run on GitHub-hosted Linux, a workflow
-can offer a manual choice of `runs-on` for a new run, for example with
-`workflow_dispatch` and `ubuntu-latest`. Already queued jobs keep their
-original labels. See [GitHub's routing rules](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#routing-precedence-for-self-hosted-runners).
+them after 24 hours. When no host can take them, use the
+[runner switch](#both-hosts-are-off). See [GitHub's routing rules](https://docs.github.com/en/actions/reference/runners/self-hosted-runners#routing-precedence-for-self-hosted-runners).
 
 A service with a fresh heartbeat can still fail to start a job. If it reports
 `no such image`, check the image references used by the running container.
@@ -461,6 +460,45 @@ To move the jobs to the standby on purpose, pause the primary with
 **Never run two hosts without roles**: they would split the scale sets at
 random.
 
+## Both hosts are off
+
+When neither host can run jobs, for example during a power cut with the laptop
+closed, move every served repository to GitHub-hosted runners:
+
+1. In this repository open **Actions → Switch runners → Run workflow**, choose
+   `hosted` and run it. The GitHub mobile app works too.
+2. Its summary lists every repository it switched. A `FAILED` line names a
+   repository the App could not change; the run then fails.
+3. New jobs now run on `ubuntu-latest`. Jobs that were already waiting keep
+   their labels: re-run them or push again.
+4. When a host is back, run the workflow again with `self-hosted`.
+
+While switched, private repositories spend GitHub Actions minutes; public ones
+run for free. Jobs that depend on the runner image, such as screenshot tests
+made on it, may fail on GitHub's runners.
+
+The workflow sets the repository variable `RUNNER_MODE=hosted` in every
+repository the App's `maksimyugai` and `iumalabs` installations reach, or
+deletes it, with
+`scripts/switch-runners.sh`. Every self-hosted `runs-on` reads it:
+
+```yaml
+runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
+```
+
+Public repositories use the [fork-safe form](#fork-safe-runs-on-for-public-repos-with-an-unrestricted-pull_request-trigger),
+which includes the same check. Without the variable, or with any other value,
+jobs stay on the self-hosted runners.
+
+An installation on another account needs its own token and switch steps in
+`.github/workflows/switch-runners.yml`.
+
+The workflow needs the App's **Variables: write** permission, accepted on both
+installations, its client ID in
+the variable `RUNNER_APP_CLIENT_ID` and its private key in the secret
+`RUNNER_APP_PRIVATE_KEY` of this repository. When the key is rotated, update
+the secret as well as the hosts.
+
 ## Serve another repository
 
 1. Install the GitHub App on it.
@@ -470,8 +508,9 @@ random.
    its jobs waiting while the primary is away.
 3. Recreate the orchestrator with the command from step 6 above, on each host.
    Running jobs are not interrupted.
-4. Change `runs-on` in its workflows. Public repositories need the fork-safe form
-   above. Start with CI, and move production deploys last.
+4. Change `runs-on` in its workflows to the form that reads the
+   [runner switch](#both-hosts-are-off). Public repositories need the fork-safe
+   form above. Start with CI, and move production deploys last.
 5. Run a workflow and check `podman logs github-runners-orchestrator-go` for
    `runner started` and `job completed`.
 

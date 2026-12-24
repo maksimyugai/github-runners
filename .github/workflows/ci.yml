@@ -10,14 +10,17 @@ jobs:
   go:
     # A fork's pull request runs on a GitHub-hosted runner, never on ours. A fork
     # can still edit this line, so approval of outside contributors' runs is the
-    # real guard (deploy/RUNBOOK.md, "Fork-safe runs-on").
-    runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
+    # real guard (deploy/RUNBOOK.md, "Fork-safe runs-on"). RUNNER_MODE is the
+    # runner switch (deploy/RUNBOOK.md, "Both hosts are off").
+    runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.RUNNER_MODE == 'hosted') && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     steps:
       - uses: actions/checkout@v7
       - name: Test host updates and rollback
         run: bash tests/update-host.sh
       - name: Test host failure notifications
         run: bash tests/check-service.sh
+      - name: Test the runner switch
+        run: bash tests/switch-runners.sh
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
