@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.0](https://github.com/maksimyugai/github-runners/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+
+### Features
+
+* add a button that moves all jobs to GitHub-hosted runners ([#106](https://github.com/maksimyugai/github-runners/issues/106)) ([81fdf4a](https://github.com/maksimyugai/github-runners/commit/81fdf4a10f59cd4ba80db04b36912a917ba524c9))
+
+
+### Bug Fixes
+
+* give the runner service its own Podman socket ([#109](https://github.com/maksimyugai/github-runners/issues/109)) ([13399e1](https://github.com/maksimyugai/github-runners/commit/13399e14722c068874d74a6a4215460d417a9b2f))
+
 ## [1.10.0](https://github.com/maksimyugai/github-runners/compare/v1.9.1...v1.10.0) (2026-12-23)
 
 
