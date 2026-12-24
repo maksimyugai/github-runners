@@ -94,7 +94,7 @@ about 30 workflow files. The list of served repositories lives in each host's
 - trigger: `workflow_dispatch` with a required choice input `mode`
   (`hosted`, `self-hosted`);
 - runs on `ubuntu-latest`, because the self-hosted runners may be off;
-- gets an installation token for each owner (`maksimyugai`, `iumalabs`) with
+- gets an installation token for each owner with
   `actions/create-github-app-token`, from the App ID and private key stored as
   secrets of this repository;
 - lists the repositories each installation can reach
@@ -125,7 +125,7 @@ permissions:
 - Actions: write (today read), to cancel and re-run queued runs.
 
 GitHub then asks the owner to accept the new permissions on both installations
-(`maksimyugai` and `iumalabs`). The App's private key is already on both
+(both accounts). The App's private key is already on both
 hosts; storing it as an Actions secret of this repository adds one more place
 that holds it.
 

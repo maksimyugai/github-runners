@@ -40,9 +40,9 @@ func example() Status {
 		Updated: at, Total: Slots{Used: 3, Limit: 12},
 		Tiers: []TierStatus{{"deploy", Slots{0, 2}}, {"general", Slots{3, 7}}},
 		Pools: []PoolStatus{
-			{Repo: "iumalabs/example-web", Tier: "deploy", Connected: true},
-			{Repo: "iumalabs/example-api", Tier: "general"},
-			{Repo: "maksimyugai/example-pdf", Tier: "general", Connected: true, Runners: 3, Waiting: 2, WaitingSince: at.Add(-90 * time.Second)},
+			{Repo: "example-org/example-web", Tier: "deploy", Connected: true},
+			{Repo: "example-org/example-api", Tier: "general"},
+			{Repo: "example-user/example-pdf", Tier: "general", Connected: true, Runners: 3, Waiting: 2, WaitingSince: at.Add(-90 * time.Second)},
 		},
 	}
 }
@@ -54,9 +54,9 @@ func TestPrintStatus(t *testing.T) {
 	}
 	want := `Runners: 3 of 12 (deploy 0/2, general 3/7)
 
-REPOSITORY             TIER     RUNNING  WAITING      GITHUB
-iumalabs/example-api      general  0        0            NOT CONNECTED
-maksimyugai/example-pdf  general  3        2 for 1m30s  connected
+REPOSITORY                TIER     RUNNING  WAITING      GITHUB
+example-org/example-api   general  0        0            NOT CONNECTED
+example-user/example-pdf  general  3        2 for 1m30s  connected
 
 1 idle scale sets not shown, see --all.
 `
@@ -68,7 +68,7 @@ maksimyugai/example-pdf  general  3        2 for 1m30s  connected
 	if err := PrintStatus(&out, example(), at.Add(10*time.Minute), true); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(out.String(), "⚠️ Last updated 10m0s ago") || !strings.Contains(out.String(), "iumalabs/example-web") || strings.Contains(out.String(), "not shown") {
+	if !strings.HasPrefix(out.String(), "⚠️ Last updated 10m0s ago") || !strings.Contains(out.String(), "example-org/example-web") || strings.Contains(out.String(), "not shown") {
 		t.Errorf("stale, all:\n%s", out.String())
 	}
 }

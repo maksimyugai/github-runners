@@ -7,7 +7,7 @@ import (
 )
 
 func baseSpec() Spec {
-	return Spec{Name: "shared-runner-example-bot-42", Image: "base:1", Repo: "iumalabs/example-bot", Tier: "general", JITConfig: "blob", Private: true}
+	return Spec{Name: "shared-runner-example-bot-42", Image: "base:1", Repo: "example-org/example-bot", Tier: "general", JITConfig: "blob", Private: true}
 }
 
 func TestOptionsGeneral(t *testing.T) {
@@ -28,7 +28,7 @@ func TestOptionsGeneral(t *testing.T) {
 	if o.HostConfig.AutoRemove {
 		t.Error("AutoRemove would hide the exit code")
 	}
-	for k, v := range map[string]string{labelManagedBy: managedBy, labelRepo: "iumalabs/example-bot", labelTier: "general"} {
+	for k, v := range map[string]string{labelManagedBy: managedBy, labelRepo: "example-org/example-bot", labelTier: "general"} {
 		if o.Config.Labels[k] != v {
 			t.Errorf("label %s = %q, want %q", k, o.Config.Labels[k], v)
 		}

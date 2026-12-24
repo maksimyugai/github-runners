@@ -16,7 +16,7 @@
 - Hosted runner label: `ubuntu-latest`.
 - Plain form: `runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "<tier>"]') }}`
 - Fork-safe form: `runs-on: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || vars.RUNNER_MODE == 'hosted') && 'ubuntu-latest' || fromJSON('["self-hosted", "<tier>"]') }}`
-- Owners: `maksimyugai`, `iumalabs`. App: `shared-runners-orchestrator`.
+- Owners: the two accounts the App is installed on. App: `shared-runners-orchestrator`.
 - Secrets of this repository: variable `RUNNER_APP_CLIENT_ID`, secret `RUNNER_APP_PRIVATE_KEY` (stored by the owner; agents must not read pass-cli).
 - Code, comments and commit messages in English; Conventional Commits; no AI attribution.
 
@@ -69,13 +69,13 @@
 ### Task 3: Owner setup and live test (needs the owner)
 
 - [ ] **Step 1: Owner** adds repository permissions Variables: write and Actions: write to the App, accepts them on both installations, stores `RUNNER_APP_CLIENT_ID` (variable) and `RUNNER_APP_PRIVATE_KEY` (secret) in this repository.
-- [ ] **Step 2:** Merge of the Task 1–2 PR by the owner. Run the button with `hosted`; expected: summary lists every repository of both installations as `hosted`, `gh variable get RUNNER_MODE --repo maksimyugai/example-applet` prints `hosted`.
-- [ ] **Step 3: Queued jobs experiment** (after the first Task 4 PR, `example-applet`, is merged; with the owner's consent, because CI pauses for a few minutes): stop the orchestrator on both hosts, start a `example-applet` CI run so it queues, run the button with `hosted`, cancel the run and `gh run rerun` it, then start both orchestrators again. If the re-run lands on `ubuntu-latest`, add a requeue step to the script in a follow-up PR (cancel queued runs, wait until they complete, re-run them; with a test scenario). Otherwise the RUNBOOK says queued runs must be re-triggered by a push or a manual run.
+- [ ] **Step 2:** Merge of the Task 1–2 PR by the owner. Run the button with `hosted`; expected: summary lists every repository of both installations as `hosted`, `gh variable get RUNNER_MODE` in one of them prints `hosted`.
+- [ ] **Step 3: Queued jobs experiment** (after the first Task 4 PR is merged; with the owner's consent, because CI pauses for a few minutes): stop the orchestrator on both hosts, start a CI run in that repository so it queues, run the button with `hosted`, cancel the run and `gh run rerun` it, then start both orchestrators again. If the re-run lands on `ubuntu-latest`, add a requeue step to the script in a follow-up PR (cancel queued runs, wait until they complete, re-run them; with a test scenario). Otherwise the RUNBOOK says queued runs must be re-triggered by a push or a manual run.
 - [ ] **Step 4:** Run the button with `self-hosted`; expected: variable gone everywhere, next CI run is on a self-hosted runner.
 
 ### Task 4: Roll out `runs-on` to the served repositories
 
-One worktree, branch, issue and PR per repository, `<PREFIX>-<issue>-runner-switch`; first `maksimyugai/example-applet` (also used in Task 3), then the rest: example-chat, example-game, example-pdf, example-bot, example-site, example-dash, example-api, example-web, example-feed.
+One worktree, branch, issue and PR per repository, `<PREFIX>-<issue>-runner-switch`; first one small repository (also used in Task 3), then the rest.
 
 - [ ] **Step 1:** Replace every self-hosted `runs-on` with the plain form, and every fork-safe one with the fork-safe form, keeping each job's tier; leave `ubuntu-latest` jobs alone. Update comments that describe the old line.
 - [ ] **Step 2:** Verify with actionlint (same command) and `grep -n 'runs-on' .github/workflows/*` — expected: no bare `[self-hosted, …]` left.

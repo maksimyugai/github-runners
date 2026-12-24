@@ -19,10 +19,9 @@ RUN curl -fsSL https://deno.land/install.sh | DENO_INSTALL=/usr/local sh -s "v${
 # project stack — e.g. CodeQL's JavaScript/TypeScript extractor shells out to
 # `node` internally to run its TS parser, which GitHub-hosted ubuntu-latest
 # satisfies for free since Node is always preinstalled there, but our image
-# doesn't bake in Node by design (see docs/requirements.md's Caching
-# section — every project resolves its own version via setup-node). A
-# Deno-only project with no setup-node step in its CodeQL workflow (e.g.
-# example-bot) has no Node at all otherwise, and CodeQL's analyze step fails
+# doesn't bake in Node by design (every project resolves its own version
+# via setup-node). A Deno-only project with no setup-node step in its CodeQL
+# workflow has no Node at all otherwise, and CodeQL's analyze step fails
 # with "Could not start Node.js. It is required for TypeScript extraction" —
 # reproduced live. A project's own setup-node step (if it has one) still
 # takes priority on PATH, so this doesn't fight version-pinned projects.
@@ -31,7 +30,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && rm -rf /var/lib/apt/lists/*
 
 # System libraries for headless Chromium, plus fonts-dejavu-core (needed by
-# example-pdf's PDF fixtures). The browser binary is cached in the shared
+# PDF rendering in tests). The browser binary is cached in the shared
 # playwright-cache volume, but apt packages live in the container filesystem,
 # so without this every E2E job reinstalls them. A project's own
 # `playwright install --with-deps chromium` still runs and only fetches

@@ -46,7 +46,7 @@ picked up.
 ## What the spike showed
 
 - The current GitHub App permissions can create a repository scale set on the
-  personal account. Read access also worked for two `iumalabs` repositories.
+  personal account. Read access also worked for two `example-org` repositories.
 - A scale set with labels `self-hosted` and `<tier>` received jobs using
   `runs-on: [self-hosted, <tier>]`.
 - With capacity 1 and 2, extra jobs waited at GitHub.
@@ -73,18 +73,18 @@ Podman or Docker socket -> runner containers
 ### Scale sets
 
 Scale sets are registered per repository, because a personal account has no
-organization scope. Using the same scope for `iumalabs` avoids a new App
+organization scope. Using the same scope for `example-org` avoids a new App
 permission. Only tiers that a repository uses get a scale set:
 
 | Repository | Tiers |
 | --- | --- |
-| iumalabs/example-bot | general |
-| iumalabs/example-site, example-dash, example-api | general, deploy |
-| maksimyugai/example-game | general, deploy |
-| maksimyugai/example-pdf | general, deploy, docker |
+| example-org/example-bot | general |
+| example-org/example-site, example-dash, example-api | general, deploy |
+| example-user/example-game | general, deploy |
+| example-user/example-pdf | general, deploy, docker |
 | maksimyugai/github-runners | general, docker |
 
-That is 14 scale sets. `iumalabs/example-web` uses only GitHub-hosted runners, so
+That is 14 scale sets. `example-org/example-web` uses only GitHub-hosted runners, so
 it gets none. Each scale set is named after its tier and labeled `self-hosted`
 plus the tier. The service creates missing scale sets at startup. It never
 deletes them by itself; the `delete-scale-sets` subcommand does that for one
@@ -202,7 +202,7 @@ a minimal base.
 2. Build the Go service next to the TypeScript one and add a workflow that runs
    its tests, since the repository has none today.
 3. Run both services. Move `github-runners` first, then `example-bot`, the other
-   `iumalabs` repositories, `example-game`, and `example-pdf` last. Move a
+   `example-org` repositories, `example-game`, and `example-pdf` last. Move a
    repository only while it has no queued jobs.
 4. Both services have their own limits during this period. Split the 12 slots
    between them so the host is not overloaded.

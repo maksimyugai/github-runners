@@ -53,13 +53,12 @@ it's "which jobs use this conditional." Private repos don't need it (no external
 fork PRs possible), but it's harmless to add there too if a repo might go public
 later.
 
-Discovered live during example-web's migration (public repo, unrestricted
-`pull_request` on `ci.yml`) — and retroactively confirms iumalabs/example-bot
-needed the same fix: it was already public and already migrated with a bare
-`[self-hosted, general]` on `ci.yml`/`codeql.yml`'s `pull_request`-triggered
-jobs, before this pattern existed. No fork PR had actually been opened against
-it in the exposure window (verified via `gh pr list`), but the gap was real.
-Fixed in the same pass as example-web's rollout.
+Discovered live while migrating a public repository with an unrestricted
+`pull_request` trigger on `ci.yml`. Another public repository had already been
+migrated with a bare `[self-hosted, general]` on its `pull_request`-triggered
+jobs before this pattern existed; no fork PR had been opened against it in the
+exposure window (verified via `gh pr list`), but the gap was real and was
+fixed in the same pass.
 
 ## Cache pool isolation
 
@@ -180,14 +179,14 @@ The steps below explain each part.
    - Note the App ID; save as `GITHUB_APP_ID`.
    - **"Where can this GitHub App be installed?": Any account** — not "Only on
      this account". This App is created under one owner (e.g. your personal
-     account) but needs installing on a _second_, separate owner (the `iumalabs`
-     org) too — "Only on this account" hides every other account from the
+     account) but needs installing on a _second_, separate owner (an
+     organization) too — "Only on this account" hides every other account from the
      Install App picker, which is confusing to hit after the fact (the org just
      silently doesn't show up as an install target).
 2. Install the App:
-   - On the `iumalabs` org and on the personal `maksimyugai` account, selecting
-     only the repositories to serve. Note each installation ID from the URL after
-     installing (or `gh api /orgs/iumalabs/installation`).
+   - On every owner (organization or personal account) whose repositories it
+     serves, selecting only the repositories to serve. Note each installation ID
+     from the URL after installing (or `gh api /orgs/<org>/installation`).
 3. Copy `orchestrator-go.env.example` to `orchestrator-go.env`, `chmod 600` it,
    and fill in the values from steps 1–2, the repositories with their tiers, and
    the limits.
@@ -515,7 +514,7 @@ run for free. Jobs that depend on the runner image, such as screenshot tests
 made on it, may fail on GitHub's runners.
 
 The workflow sets the repository variable `RUNNER_MODE=hosted` in every
-repository the App's `maksimyugai` and `iumalabs` installations reach, or
+repository the App's installations reach, or
 deletes it, with
 `scripts/switch-runners.sh`. Every self-hosted `runs-on` reads it:
 
@@ -651,7 +650,7 @@ that end on the other host during an outage are missing here.
   to a real host path. `entrypoint.sh` chowns it (same ownership issue as the
   cache volumes) and removes it after the job exits, since — unlike the cache
   volumes — it's unique per job and would otherwise accumulate under `/tmp`
-  forever. Reproduced live via example-web's `gitleaks` job
+  forever. Reproduced live via a `gitleaks` job
   (`docker run -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks ...`).
 - **A GitHub Actions _container job_ (`container: image: ...`) fails on the
   `docker`-tier with `mkdir /var/run/docker.sock: permission denied`, even
@@ -663,7 +662,7 @@ that end on the other host during an outage are missing here.
   step's own `docker run`, this specific auto-injection is **hardcoded** to that
   literal path inside actions-runner itself — it does not consult `DOCKER_HOST`
   or anything else we control, so our source==target socket
-  mount (which does fix plain `docker run` steps, e.g. example-web's gitleaks) does
+  mount (which does fix plain `docker run` steps, e.g. a gitleaks step) does
   not reach this code path at all. Confirmed live: the generated `docker create`
   command was byte-identical before and after that fix. Under rootless Podman
   (real socket under `/run/user/<uid>/podman/`, not `/var/run/`) the host daemon
@@ -695,7 +694,7 @@ that end on the other host during an outage are missing here.
   socket), so this doesn't grant any new access — it only adds an alias path at
   the location several tools (not just actions-runner) assume by default.
   Verified live: the same `docker create -v /var/run/docker.sock:...` mount that
-  failed before now succeeds. Reproduced/fixed live via example-pdf's `sast` job
+  failed before now succeeds. Reproduced/fixed live via a semgrep job
   (`container: image: semgrep/semgrep`).
 - **GitHub Actions container jobs (`container: image: ...`) are not
   well-supported on the `docker` tier under rootless Podman, full stop — avoid
@@ -715,14 +714,14 @@ that end on the other host during an outage are missing here.
   more without warning. **Given that, the recommended fix is to not use
   `container: image: ...` jobs on this infrastructure at all** — rewrite the job
   as a regular job whose steps invoke `docker run` explicitly instead (exactly
-  the pattern example-web's `gitleaks` job already uses successfully, e.g.
+  the pattern a `gitleaks` step already uses successfully, e.g.
   `docker run --rm -v
   "$PWD:/src" -w /src <image> <command...>`). A job step's
   own `docker run` only ever needs `$PWD` to resolve (already fixed via
   `hostWorkDir`) — it never triggers any of actions-runner's own extra internal
   bind-mounts, because those are specific to the `container:` YAML sugar, not to
-  a step that manually shells out to `docker`. Reproduced live via example-pdf's
-  `sast` job; resolved by rewriting it as an explicit `docker run` step rather
+  a step that manually shells out to `docker`. Reproduced live via a semgrep
+  job; resolved by rewriting it as an explicit `docker run` step rather
   than continuing to chase individual internal mount paths.
 - **Intermittent DNS timeouts during CI.** Jobs have reported both
   `getaddrinfo EAI_AGAIN` and Go DNS timeouts, including during artifact
@@ -781,11 +780,11 @@ that end on the other host during an outage are missing here.
   diagnostic container on the live bridge or changing its address mid-job.
 
   **Application-level lesson worth repeating to other repos on this
-  infra:** in example-pdf's case, the DNS failure crashed the entire `workerd`
+  infra:** in one project, the DNS failure crashed the entire `workerd`
   isolate rather than failing one request, because the outbound `fetch` calls
   had no timeout — a transport-level DNS failure hung/killed the whole worker
   instead of just that call, taking ~15 unrelated tests down with it in one
-  run. example-pdf fixed this on their side (`AbortSignal.timeout(5_000)` plus
+  run. That project fixed it on its side (`AbortSignal.timeout(5_000)` plus
   error handling on every outbound fetch, including a JWKS call in
   auth-middleware that ran on every request). Any project running in
   `workerd` (or similar) on these shared runners should give every outbound

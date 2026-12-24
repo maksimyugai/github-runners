@@ -11,7 +11,7 @@ runner container images those containers run.
 
 **Architecture:** One Deno process (webhook receiver + launcher) behind a
 Cloudflare Tunnel, authenticated to GitHub as a single GitHub App installed on
-both `iumalabs` (org) and `maksimyugai` (personal account). On a matching
+both `example-org` (org) and `example-user` (personal account). On a matching
 `workflow_job: queued` event it calls GitHub's `generate-jitconfig` API and
 spawns a `docker run` of a tier-appropriate image; the container self-registers,
 runs exactly one job, and is removed.
@@ -135,8 +135,8 @@ const BASE_ENV = {
     "-----BEGIN RSA PRIVATE KEY-----\nfake\n-----END RSA PRIVATE KEY-----",
   WEBHOOK_SECRET: "s3cret",
   GITHUB_INSTALLATIONS: JSON.stringify([
-    { owner: "iumalabs", installationId: 111 },
-    { owner: "maksimyugai", installationId: 222 },
+    { owner: "example-org", installationId: 111 },
+    { owner: "example-user", installationId: 222 },
   ]),
   MAX_CONCURRENT_TOTAL: "4",
   TIER_GENERAL_MAX_CONCURRENT: "3",
@@ -151,7 +151,7 @@ Deno.test("loadConfig parses a complete environment", () => {
   assertEquals(config.githubAppId, "123456");
   assertEquals(config.installations.length, 2);
   assertEquals(config.installations[0], {
-    owner: "iumalabs",
+    owner: "example-org",
     installationId: 111,
   });
   assertEquals(config.maxConcurrentTotal, 4);
@@ -441,11 +441,11 @@ Deno.test("parseWorkflowJobEvent extracts the fields we need", () => {
   const raw = JSON.stringify({
     action: "queued",
     workflow_job: { id: 99, labels: ["self-hosted", "general"], run_id: 500 },
-    repository: { name: "example-bot", owner: { login: "iumalabs" } },
+    repository: { name: "example-bot", owner: { login: "example-org" } },
   });
   const event = parseWorkflowJobEvent(raw);
   assertEquals(event?.workflow_job.id, 99);
-  assertEquals(event?.repository.owner.login, "iumalabs");
+  assertEquals(event?.repository.owner.login, "example-org");
 });
 
 Deno.test("parseWorkflowJobEvent returns null for malformed JSON", () => {
@@ -602,7 +602,7 @@ const CONFIG: Config = {
   githubAppId: "123",
   githubAppPrivateKeyPem: "fake-pem",
   webhookSecret: "s",
-  installations: [{ owner: "iumalabs", installationId: 111 }],
+  installations: [{ owner: "example-org", installationId: 111 }],
   tiers: [],
   maxConcurrentTotal: 1,
   runnerGroupId: 1,
@@ -630,7 +630,7 @@ Deno.test("getInstallationToken calls the installation-access-tokens endpoint an
     now: () => Date.parse("2026-08-19T12:00:00Z"),
     signJwt: (_appId, _pem, _now) => Promise.resolve("fake.jwt.token"),
   });
-  const token = await auth.getInstallationToken("iumalabs");
+  const token = await auth.getInstallationToken("example-org");
   assertEquals(token, "ghs_abc");
   assertEquals(
     calledUrl,
@@ -659,12 +659,12 @@ Deno.test("getInstallationToken caches the token until near expiry", async () =>
     now: () => clock,
     signJwt: () => Promise.resolve("fake.jwt.token"),
   });
-  await auth.getInstallationToken("iumalabs");
+  await auth.getInstallationToken("example-org");
   clock = Date.parse("2026-08-19T12:10:00Z"); // 50 min left, still cached
-  await auth.getInstallationToken("iumalabs");
+  await auth.getInstallationToken("example-org");
   assertEquals(callCount, 1);
   clock = Date.parse("2026-08-19T12:56:00Z"); // 4 min left, must refresh
-  await auth.getInstallationToken("iumalabs");
+  await auth.getInstallationToken("example-org");
   assertEquals(callCount, 2);
 });
 
@@ -824,7 +824,7 @@ Deno.test("generateJitConfig posts to the repo endpoint and returns the encoded 
   const result = await generateJitConfig(
     { fetchImpl },
     "ghs_token",
-    "iumalabs",
+    "example-org",
     "example-bot",
     ["self-hosted", "general"],
     "shared-runner-example-bot-42",
@@ -833,7 +833,7 @@ Deno.test("generateJitConfig posts to the repo endpoint and returns the encoded 
   assertEquals(result, "base64-blob");
   assertEquals(
     calledUrl,
-    "https://api.github.com/repos/iumalabs/example-bot/actions/runners/generate-jitconfig",
+    "https://api.github.com/repos/example-org/example-bot/actions/runners/generate-jitconfig",
   );
   assertEquals(calledAuth, "Bearer ghs_token");
   assertEquals(calledBody, {
@@ -1067,7 +1067,7 @@ const CONFIG: Config = {
   githubAppId: "1",
   githubAppPrivateKeyPem: "pem",
   webhookSecret: "s",
-  installations: [{ owner: "iumalabs", installationId: 111 }],
+  installations: [{ owner: "example-org", installationId: 111 }],
   tiers: [],
   maxConcurrentTotal: 2,
   runnerGroupId: 1,
@@ -1086,7 +1086,7 @@ function event(id: number): WorkflowJobEvent {
   return {
     action: "queued",
     workflow_job: { id, labels: ["self-hosted", "general"], run_id: id },
-    repository: { name: "example-bot", owner: { login: "iumalabs" } },
+    repository: { name: "example-bot", owner: { login: "example-org" } },
   };
 }
 
@@ -1111,7 +1111,7 @@ Deno.test("launch calls generateJitConfig then runDocker with the resulting args
     },
   });
   await launcher.launch(event(1), GENERAL_TIER);
-  assertEquals(calls[0], "jitconfig:iumalabs/example-bot");
+  assertEquals(calls[0], "jitconfig:example-org/example-bot");
   assertEquals(calls[1].startsWith("docker:run,--rm"), true);
   assertEquals(calls[1].includes("JIT_CONFIG=blob"), true);
 });
@@ -1317,7 +1317,7 @@ const CONFIG: Config = {
   githubAppId: "1",
   githubAppPrivateKeyPem: "pem",
   webhookSecret: "s",
-  installations: [{ owner: "iumalabs", installationId: 111 }],
+  installations: [{ owner: "example-org", installationId: 111 }],
   tiers: [GENERAL],
   maxConcurrentTotal: 2,
   runnerGroupId: 1,
@@ -1331,12 +1331,12 @@ const AUTH: InstallationTokenProvider = {
 Deno.test("pollOnce launches a queued job it hasn't seen, then skips it on a repeat poll", async () => {
   const fetchImpl = (url: string | URL) => {
     const urlStr = url.toString();
-    if (urlStr.endsWith("/repos/iumalabs/example-bot/actions/runs?status=queued")) {
+    if (urlStr.endsWith("/repos/example-org/example-bot/actions/runs?status=queued")) {
       return Promise.resolve(
         new Response(JSON.stringify({ total_count: 1, workflow_runs: [{ id: 500 }] }), { status: 200 }),
       );
     }
-    if (urlStr.endsWith("/repos/iumalabs/example-bot/actions/runs/500/jobs?filter=latest")) {
+    if (urlStr.endsWith("/repos/example-org/example-bot/actions/runs/500/jobs?filter=latest")) {
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -1357,7 +1357,7 @@ Deno.test("pollOnce launches a queued job it hasn't seen, then skips it on a rep
       return Promise.resolve();
     },
   };
-  const repos = [{ owner: "iumalabs", repo: "example-bot" }];
+  const repos = [{ owner: "example-org", repo: "example-bot" }];
 
   const count = await pollOnce(CONFIG, AUTH, dedup, launcher, repos, { fetchImpl });
   assertEquals(count, 1);
@@ -1814,8 +1814,8 @@ git commit -m "Add cache volume prune script"
 GITHUB_APP_ID=
 GITHUB_APP_PRIVATE_KEY=
 WEBHOOK_SECRET=
-GITHUB_INSTALLATIONS=[{"owner":"iumalabs","installationId":0},{"owner":"maksimyugai","installationId":0}]
-GITHUB_REPOS=[{"owner":"iumalabs","repo":"example-web"},{"owner":"iumalabs","repo":"example-bot"},{"owner":"iumalabs","repo":"example-site"},{"owner":"maksimyugai","repo":"example-game"},{"owner":"maksimyugai","repo":"example-pdf"},{"owner":"maksimyugai","repo":"example-api"}]
+GITHUB_INSTALLATIONS=[{"owner":"example-org","installationId":0},{"owner":"example-user","installationId":0}]
+GITHUB_REPOS=[{"owner":"example-org","repo":"example-web"},{"owner":"example-org","repo":"example-bot"},{"owner":"example-org","repo":"example-site"},{"owner":"example-user","repo":"example-game"},{"owner":"example-user","repo":"example-pdf"},{"owner":"example-user","repo":"example-api"}]
 MAX_CONCURRENT_TOTAL=4
 TIER_GENERAL_MAX_CONCURRENT=3
 TIER_DOCKER_MAX_CONCURRENT=2
@@ -1893,10 +1893,10 @@ ingress:
      `GITHUB_APP_PRIVATE_KEY`.
    - Note the App ID; save as `GITHUB_APP_ID`.
 2. Install the App:
-   - On the `iumalabs` org, selecting: example-web, example-bot, example-site. Note the
+   - On the `example-org` org, selecting: example-web, example-bot, example-site. Note the
      installation ID from the URL after installing (or
-     `gh api /orgs/iumalabs/installation`).
-   - On the personal `maksimyugai` account, selecting: example-game,
+     `gh api /orgs/example-org/installation`).
+   - On the personal `example-user` account, selecting: example-game,
      example-pdf, example-api. Note that installation ID
      too.
    - Fill both into `GITHUB_INSTALLATIONS` in `orchestrator.env`.

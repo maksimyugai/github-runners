@@ -23,8 +23,7 @@ jobs:
 
       # A push made with the default GITHUB_TOKEN (which is what tags/creates
       # the release above) can't trigger another workflow's `on: push`, so
-      # dispatch publish-images.yml explicitly instead — same pattern
-      # example-api's release-please.yml uses to kick off its own deploy.
+      # dispatch publish-images.yml explicitly instead.
       # On the tag, not main, which may already contain later commits.
       - name: Publish the release images
         if: ${{ steps.release.outputs.release_created }}

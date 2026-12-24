@@ -1,9 +1,8 @@
 # Shared self-hosted CI runner service — design
 
 Status: approved by user, pending written-spec review
-Serves: example-game, example-web, example-bot, example-pdf,
-example-api, example-site (see `docs/requirements.md` and `docs/briefs/*.md` for
-per-project source material this design is built from).
+Serves: six projects (named example-game, example-web, example-bot,
+example-pdf, example-api and example-site below).
 
 ## 1. Goal
 
@@ -18,8 +17,8 @@ to the internet, not necessarily reachable inbound."
 
 ```
 GitHub App "shared-runner-orchestrator"
-  installed on: org iumalabs (example-web, example-bot, example-site)
-             + personal account maksimyugai (example-game,
+  installed on: org example-org (example-web, example-bot, example-site)
+             + personal account example-user (example-game,
                example-pdf, example-api)
   subscribed webhook event: workflow_job
         │
@@ -59,8 +58,8 @@ redesign.
 
 ### Why a GitHub App, not a PAT or per-repo webhooks
 
-A single GitHub App installed twice (once on the `iumalabs` org, once on
-the personal `maksimyugai` account, each install scoped to just the three
+A single GitHub App installed twice (once on the `example-org` org, once on
+the personal `example-user` account, each install scoped to just the three
 relevant repos) gets us:
 - One webhook URL and one webhook secret for all six repos — the App
   forwards `workflow_job` events for every repo it's installed on
@@ -121,7 +120,7 @@ prevent unbounded growth — the exact cap and retention policy is a tuning
 detail to set once real usage is observed, not a day-one blocker.
 
 This directly closes the caching gap every one of the six per-project
-briefs independently flagged (see `docs/requirements.md` §Caching).
+reviews independently flagged.
 
 ## 5. Concurrency and capacity
 
@@ -131,8 +130,7 @@ briefs independently flagged (see `docs/requirements.md` §Caching).
 - `deploy` tier gets a lower per-tier concurrency cap (e.g. 1–2) so a
   noisy `general`-tier CI burst across multiple repos can't starve or
   contend with a production deploy/migration for host resources — this
-  mirrors the production-blast-radius tiering already identified in
-  `docs/requirements.md`.
+  mirrors the production-blast-radius tiering of the tiers above.
 - When the global or per-tier cap is reached, additional queued-job events
   wait in an in-memory queue and launch as running containers exit.
 
@@ -177,8 +175,7 @@ Migrate one repo at a time rather than flipping all six simultaneously:
 
 - No Kubernetes / multi-node orchestration — single Docker host only.
 - No autoscaling to cloud burst capacity (e.g. Cloudflare Containers) —
-  evaluated and rejected for this use case, see `docs/requirements.md`
-  discussion; may revisit later as a burst pool for `general`-tier only.
+  evaluated and rejected for this use case; may revisit later as a burst pool for `general`-tier only.
 - No web dashboard/UI — structured logs to a local file are sufficient at
   this scale; revisit if the number of projects grows meaningfully beyond
   six.
