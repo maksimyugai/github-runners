@@ -1,0 +1,41 @@
+# Deletes old versions of the images publish-images.yml pushes to GHCR. Every
+# release and every :edge build adds a version, and a version whose tag moved
+# on stays behind untagged.
+#
+# Kept: the newest untagged versions, and the newest versions overall, which
+# hold :latest, :edge and the recent releases that a host can roll back to.
+#
+# Needs the Admin role for this repository under each package's
+# Package settings > Manage Actions access (deploy/RUNBOOK.md, setup step 5).
+name: Prune packages
+
+on:
+  schedule:
+    - cron: "30 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  packages: write
+
+jobs:
+  prune:
+    runs-on: ${{ vars.RUNNER_MODE == 'hosted' && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [orchestrator-go, runner-base, runner-docker]
+    steps:
+      - name: Delete untagged versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: github-runners-${{ matrix.image }}
+          package-type: container
+          delete-only-untagged-versions: "true"
+          min-versions-to-keep: 5
+
+      - name: Delete old releases
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: github-runners-${{ matrix.image }}
+          package-type: container
+          min-versions-to-keep: 10

@@ -233,6 +233,13 @@ The steps below explain each part.
    runners. To deploy from another machine, copy the Compose file and the
    environment file templates, and fill in the secrets.
 
+   **Old versions** are deleted every Monday by the `Prune packages` workflow,
+   which can also be run by hand. It keeps the newest 5 untagged versions and
+   the newest 10 versions overall, so `latest`, `edge` and the recent releases
+   stay available. A host that pins an older release keeps running on its local
+   copy but cannot pull it again. The workflow needs the **Admin** role for this
+   repository under each package's Package settings → Manage Actions access.
+
    **Update the Actions Runner version** on the Podman host with
    `./scripts/update-runner-version.sh 2.339.0`. The script builds and verifies
    both images and recreates the orchestrator with the new local image tags.
