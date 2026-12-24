@@ -82,12 +82,17 @@ else
   if [[ "$(stat -c %a "${ENV_FILE}")" != "600" ]]; then
     problem "other users may read the secrets. Run: chmod 600 ${ENV_FILE}"
   fi
-  socket="${XDG_RUNTIME_DIR}/podman/podman.sock"
-  if [[ "$(setting HOST_DOCKER_SOCKET_PATH)" != "${socket}" ]]; then
+  # The service's own socket. The default one, which earlier versions used and
+  # which is moved from below, is replaced by desktop tools such as Podman
+  # Desktop.
+  socket="${XDG_RUNTIME_DIR}/github-runners/podman.sock"
+  old_socket="${XDG_RUNTIME_DIR}/podman/podman.sock"
+  env_socket="$(setting HOST_DOCKER_SOCKET_PATH)"
+  if [[ "${env_socket}" != "${socket}" && "${env_socket}" != "${old_socket}" ]]; then
     problem "HOST_DOCKER_SOCKET_PATH must be ${socket} in ${ENV_FILE}"
   fi
   compose_socket="$(sed -n 's/^HOST_DOCKER_SOCKET_PATH=//p' "${repo_dir}/deploy/.env" 2>/dev/null | tail -1)" || compose_socket=""
-  if [[ -n "${compose_socket}" && "${compose_socket}" != "${socket}" ]]; then
+  if [[ -n "${compose_socket}" && "${compose_socket}" != "${socket}" && "${compose_socket}" != "${old_socket}" ]]; then
     problem "HOST_DOCKER_SOCKET_PATH must be ${socket} in ${repo_dir}/deploy/.env"
   fi
 fi
@@ -99,12 +104,24 @@ fi
 echo "✓ This host has what the service needs"
 [[ -z "${CHECK_ONLY}" ]] || exit 0
 
-systemctl --user enable --now podman.socket
+unit_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+install -d "${unit_dir}"
+for unit in github-runners-podman.socket github-runners-podman.service; do
+  install -m 0644 "${repo_dir}/deploy/systemd/${unit}" "${unit_dir}/${unit}"
+done
+systemctl --user daemon-reload
+systemctl --user enable --now github-runners-podman.socket
 # Starts the orchestrator after a reboot. Not --now: starting it here would also
 # start this user's other stopped containers.
 systemctl --user enable podman-restart.service
+if [[ "${env_socket}" == "${old_socket}" ]]; then
+  echo "Moving the orchestrator and docker tier runners to ${socket}"
+  sed -i "s|^HOST_DOCKER_SOCKET_PATH=.*|HOST_DOCKER_SOCKET_PATH=${socket}|" "${ENV_FILE}"
+fi
 if [[ -z "${compose_socket}" ]]; then
   echo "HOST_DOCKER_SOCKET_PATH=${socket}" >>"${repo_dir}/deploy/.env"
+elif [[ "${compose_socket}" == "${old_socket}" ]]; then
+  sed -i "s|^HOST_DOCKER_SOCKET_PATH=.*|HOST_DOCKER_SOCKET_PATH=${socket}|" "${repo_dir}/deploy/.env"
 fi
 
 tag="$(sed -n 's/^ORCHESTRATOR_TAG=//p' "${repo_dir}/deploy/.env" | tail -1)"

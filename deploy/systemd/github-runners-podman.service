@@ -1,0 +1,13 @@
+# Started by github-runners-podman.socket. The same as Podman's own
+# podman.service, on the runner service's socket.
+[Unit]
+Description=Podman API service for github-runners
+Requires=github-runners-podman.socket
+After=github-runners-podman.socket
+StartLimitIntervalSec=0
+
+[Service]
+Delegate=true
+Type=exec
+KillMode=process
+ExecStart=/usr/bin/podman system service

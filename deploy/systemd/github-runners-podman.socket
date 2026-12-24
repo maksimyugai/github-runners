@@ -1,0 +1,12 @@
+# The Podman API socket of the runner service. Its own path keeps it apart
+# from the default socket, which desktop tools such as Podman Desktop replace
+# with their own service when they start and remove when they quit.
+[Unit]
+Description=Podman API socket for github-runners
+
+[Socket]
+ListenStream=%t/github-runners/podman.sock
+SocketMode=0660
+
+[Install]
+WantedBy=sockets.target

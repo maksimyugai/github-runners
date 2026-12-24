@@ -219,9 +219,12 @@ The steps below explain each part.
    the orchestrator's own mount) and in `orchestrator-go.env` (for `docker` tier
    runners):
    - **Real Docker:** `/var/run/docker.sock`, the default.
-   - **Rootless Podman (this project's primary target):** the user socket,
-     typically `/run/user/<uid>/podman/podman.sock`. Find it with
-     `podman info --format '{{.Host.RemoteSocket.Path}}'`.
+   - **Rootless Podman (this project's primary target):** the service's own
+     socket, `/run/user/<uid>/github-runners/podman.sock`, from the user units
+     `deploy/systemd/github-runners-podman.socket` and `.service`.
+     `scripts/install-host.sh` installs them and sets both values. Do not use
+     Podman's default socket: desktop tools such as Podman Desktop replace it
+     with their own service when they start and remove it when they quit.
 5. **Use the published images.** The `Publish images` workflow publishes the
    orchestrator, `runner-base`, and `runner-docker` to GHCR. Each release gets
    `vX.Y.Z` and moves `latest`. Pushes to `main` only move `edge`, which is
@@ -271,18 +274,22 @@ The steps below explain each part.
    - `systemctl --user enable --now podman-restart.service` — the unit that
      walks containers and restarts eligible ones whenever the user's systemd
      session starts (which linger now guarantees happens at boot).
-   - `systemctl --user enable --now podman.socket` — this is what actually
-     creates `/run/user/<uid>/podman/podman.sock` on disk (systemd
-     socket-activation; the path doesn't exist until this unit is active).
-     Without it enabled, `podman-restart.service` can win the race at boot
-     and try to start the orchestrator before the socket file exists: its
+   - `systemctl --user enable --now github-runners-podman.socket` — this is
+     what actually creates `/run/user/<uid>/github-runners/podman.sock` on disk
+     (systemd socket-activation; the path doesn't exist until this unit is
+     active). Without it enabled, `podman-restart.service` can win the race at
+     boot and try to start the orchestrator before the socket file exists: its
      bind mount source is missing, so `podman start` fails with `crun:
      cannot stat` `.../podman.sock`: No such file or directory` and the
      container is left in `Created` status — never running, and
      `podman-restart.service` won't retry it. Confirmed live: this is
-     exactly what happened after a reboot with `podman.socket` left at its
+     exactly what happened after a reboot with the socket unit left at its
      default `disabled` state. Fix if it's already happened: `systemctl --user enable
-     --now podman.socket && podman start github-runners-orchestrator-go`.
+     --now github-runners-podman.socket && podman start github-runners-orchestrator-go`.
+     The same error, or `permission denied` on the socket in docker tier
+     jobs, also means a host still uses Podman's default socket and a desktop
+     tool replaced or removed it. Run `./scripts/install-host.sh`, which moves
+     the host to the service's own socket.
    - This is why `docker-compose.scaleset.yml` uses `restart: always`, not the more
      conservative `unless-stopped`: Podman's built-in `podman-restart.service`
      filters strictly on `--filter restart-policy=always` — verified live that
@@ -460,6 +467,29 @@ To move the jobs to the standby on purpose, pause the primary with
 **Never run two hosts without roles**: they would split the scale sets at
 random.
 
+### A host that is also a desktop
+
+A laptop standby may run Podman Desktop or other desktop tools. Podman Desktop
+starts its own Podman service on Podman's default socket,
+`/run/user/<uid>/podman/podman.sock`, and removes that file when it quits. The
+service therefore uses its own socket, `/run/user/<uid>/github-runners/podman.sock`,
+and nothing on the host may point the runners at the default one. On such a
+host check three things:
+
+1. `HOST_DOCKER_SOCKET_PATH` in `deploy/orchestrator-go.env` and `deploy/.env`
+   is the service's socket. `./scripts/install-host.sh` installs the socket unit
+   and moves a host that still uses the default socket.
+2. `systemctl --user is-enabled github-runners-podman.socket` says `enabled`.
+3. `/var/run/docker.sock`, which `container:` jobs need, points at the
+   service's socket, and its `tmpfiles.d` rule is one line (see
+   [Troubleshooting](#troubleshooting), the container job entry).
+
+The signs that a host still uses the default socket: docker tier jobs fail
+with `permission denied while trying to connect to the docker API` right after
+Podman Desktop starts, or every new runner fails after it quits.
+`podman inspect github-runners-orchestrator-go --format '{{range .Mounts}}{{.Source}} {{end}}'`
+shows which socket the orchestrator uses.
+
 ## Both hosts are off
 
 When neither host can run jobs, for example during a power cut with the laptop
@@ -635,14 +665,25 @@ that end on the other host during an outage are missing here.
   **Fix (one-time, host-level, requires root):** make `/var/run/docker.sock`
   literally exist on the host, pointing at the real rootless socket:
   ```bash
-  sudo ln -sf /run/user/1000/podman/podman.sock /var/run/docker.sock
-  echo 'L /var/run/docker.sock - - - - /run/user/1000/podman/podman.sock' \
-    | sudo tee /etc/tmpfiles.d/podman-docker-compat.conf
+  s=/run/user/1000/github-runners/podman.sock
+  sudo ln -sf "$s" /var/run/docker.sock
+  echo "L+ /var/run/docker.sock - - - - $s" | sudo tee /etc/tmpfiles.d/podman-docker-compat.conf
   ```
   The symlink alone works immediately but doesn't survive a reboot (`/var/run`
   is tmpfs); the `tmpfiles.d` rule makes systemd recreate it at every boot, the
   same mechanism the linger/podman-restart fix above relies on. Substitute your
   actual rootless socket path/uid if different from `/run/user/1000/...`.
+  Hosts set up before the service had its own socket point this link at
+  `/run/user/1000/podman/podman.sock`; run the commands again to move it.
+
+  The rule must be one line. A terminal that wraps a pasted command can split
+  it: the file then has a line without a target, and after a reboot the link
+  points nowhere. Check it:
+  ```bash
+  cat -A /etc/tmpfiles.d/podman-docker-compat.conf   # one line, ending in podman.sock$
+  readlink /var/run/docker.sock                      # the socket above
+  curl -s --unix-socket /var/run/docker.sock http://d/_ping   # OK
+  ```
   Symlink target permissions are unchanged (still owner/group-only on the real
   socket), so this doesn't grant any new access — it only adds an alias path at
   the location several tools (not just actions-runner) assume by default.
