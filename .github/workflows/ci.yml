@@ -8,7 +8,10 @@ permissions:
 
 jobs:
   go:
-    runs-on: [self-hosted, general]
+    # A fork's pull request runs on a GitHub-hosted runner, never on ours. A fork
+    # can still edit this line, so approval of outside contributors' runs is the
+    # real guard (deploy/RUNBOOK.md, "Fork-safe runs-on").
+    runs-on: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || fromJSON('["self-hosted", "general"]') }}
     steps:
       - uses: actions/checkout@v7
       - name: Test host updates and rollback
