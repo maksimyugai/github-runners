@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/maksimyugai/github-runners/compare/v1.11.0...v0.12.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* fail the runner switch when an installation reaches no repositories ([912da73](https://github.com/maksimyugai/github-runners/commit/912da732612b914540abe68132bd9189ff357731))
+* fail the runner switch when an installation reaches no repositories ([654a8bb](https://github.com/maksimyugai/github-runners/commit/654a8bbab2ca2d7f7062ab1852179dcd34803bdc))
+
 ## [1.11.0](https://github.com/maksimyugai/github-runners/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 
