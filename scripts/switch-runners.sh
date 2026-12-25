@@ -6,7 +6,8 @@
 #
 # Workflows read the RUNNER_MODE variable in runs-on (deploy/RUNBOOK.md, "Both
 # hosts are off"). One repository that cannot be changed does not stop the
-# others; the exit status is 1 if any failed.
+# others; the exit status is 1 if any failed or the installation reaches
+# no repositories.
 set -euo pipefail
 
 mode="${1:-}"
@@ -19,6 +20,11 @@ case "${mode}" in
 esac
 
 repos="$(gh api --paginate /installation/repositories --jq '.repositories[].full_name')"
+# An empty selection would otherwise look like a successful switch.
+if [[ -z "${repos//[[:space:]]/}" ]]; then
+  echo "The installation reaches no repositories, nothing was switched." >&2
+  exit 1
+fi
 failed=0
 while IFS= read -r repo; do
   [[ -n "${repo}" ]] || continue
