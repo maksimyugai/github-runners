@@ -1,5 +1,57 @@
 # Changelog
 
+## [2.0.0](https://github.com/maksimyugai/github-runners/compare/v1.11.0...v2.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* remove the webhook orchestrator and the Cloudflare Tunnel ([#21](https://github.com/maksimyugai/github-runners/issues/21))
+
+### Features
+
+* add a button that moves all jobs to GitHub-hosted runners ([#106](https://github.com/maksimyugai/github-runners/issues/106)) ([c503764](https://github.com/maksimyugai/github-runners/commit/c50376438cdc6157e17a7ccadd467ac17f4d8e2e))
+* add a Go orchestrator based on runner scale sets ([#17](https://github.com/maksimyugai/github-runners/issues/17)) ([5adf121](https://github.com/maksimyugai/github-runners/commit/5adf121e831a3293fcd1d6f9f5807e2317a2da81))
+* add a status command ([#47](https://github.com/maksimyugai/github-runners/issues/47)) ([6e327d8](https://github.com/maksimyugai/github-runners/commit/6e327d834ef034a3b56bbe8a6f58d9f16f78d8c3))
+* add orchestrator status --check for scripts ([#79](https://github.com/maksimyugai/github-runners/issues/79)) ([9141264](https://github.com/maksimyugai/github-runners/commit/9141264034e57866b300dbb2e6c9b747a00d78ad))
+* add runner version update script ([13b2e23](https://github.com/maksimyugai/github-runners/commit/13b2e237a32e36746dbd1d567538644b8676c231))
+* add runner version update script ([7eb4390](https://github.com/maksimyugai/github-runners/commit/7eb4390617a81118395afa9e8f858c97ec9a065e))
+* cache Rust toolchains and crates in runner volumes ([#101](https://github.com/maksimyugai/github-runners/issues/101)) ([7a22a44](https://github.com/maksimyugai/github-runners/commit/7a22a441b84d6bb2c9ff8091aa8da03cecb79b77))
+* cache system packages and tools for runner jobs ([#10](https://github.com/maksimyugai/github-runners/issues/10)) ([0834534](https://github.com/maksimyugai/github-runners/commit/08345343b94e3f778bcbcbe51950ba6a1a8be846))
+* clean up caches and old images every night ([#39](https://github.com/maksimyugai/github-runners/issues/39)) ([5a6ff1e](https://github.com/maksimyugai/github-runners/commit/5a6ff1e94c20ffb7ef6e02318f43904ec2d80fc0))
+* compare host and runner DNS on a disposable Podman bridge ([#91](https://github.com/maksimyugai/github-runners/issues/91)) ([72e995d](https://github.com/maksimyugai/github-runners/commit/72e995d8b2e8567464179bcd87d35916c66a7cd9))
+* expose Prometheus metrics ([#69](https://github.com/maksimyugai/github-runners/issues/69)) ([364b1a9](https://github.com/maksimyugai/github-runners/commit/364b1a921e618551dd0f4f751de1f949440195db))
+* keep runners from reaching the local network ([#45](https://github.com/maksimyugai/github-runners/issues/45)) ([bbbc32b](https://github.com/maksimyugai/github-runners/commit/bbbc32bc55545b27349904b50ed09ff5b8855912))
+* let the orchestrator skip migrated repositories ([#15](https://github.com/maksimyugai/github-runners/issues/15)) ([09621f0](https://github.com/maksimyugai/github-runners/commit/09621f0827832bb0dfc9229f63a0d51edb218280))
+* limit the memory, CPU, and lifetime of runners ([#33](https://github.com/maksimyugai/github-runners/issues/33)) ([c218d6f](https://github.com/maksimyugai/github-runners/commit/c218d6f362658b640b03ef7e3eacdce8f0444561))
+* remove the webhook orchestrator and the Cloudflare Tunnel ([#21](https://github.com/maksimyugai/github-runners/issues/21)) ([6da3d3a](https://github.com/maksimyugai/github-runners/commit/6da3d3a652ee222795fe46a1549bc3a967b4eb82))
+* restart the orchestrator when it stops or hangs ([#62](https://github.com/maksimyugai/github-runners/issues/62)) ([9936fd7](https://github.com/maksimyugai/github-runners/commit/9936fd7ef0db18c9678e713be92ff5b84b48f5e9))
+* send alerts to Telegram ([#44](https://github.com/maksimyugai/github-runners/issues/44)) ([9cc0839](https://github.com/maksimyugai/github-runners/commit/9cc0839a817796d2025c206411e477daafad8c6b))
+* set up a runner host with one script ([#67](https://github.com/maksimyugai/github-runners/issues/67)) ([981cc6b](https://github.com/maksimyugai/github-runners/commit/981cc6bcd11042869e4248180b5480bce27e679d))
+* show memory use in the metrics ([#75](https://github.com/maksimyugai/github-runners/issues/75)) ([39248d1](https://github.com/maksimyugai/github-runners/commit/39248d1f1c73586159062ac8851d67c2a2d69c9a))
+* switch between a primary and a standby host ([#66](https://github.com/maksimyugai/github-runners/issues/66)) ([da42e28](https://github.com/maksimyugai/github-runners/commit/da42e2870fbd102e1f0ad1334a09a3cdc089df7b))
+* update the host to new releases automatically ([#56](https://github.com/maksimyugai/github-runners/issues/56)) ([0c3d48e](https://github.com/maksimyugai/github-runners/commit/0c3d48ecb6f2ce8eee5ced5aa45bce288f844f35))
+
+
+### Bug Fixes
+
+* accept GitHub App's PKCS[#1](https://github.com/maksimyugai/github-runners/issues/1) private key, not just PKCS[#8](https://github.com/maksimyugai/github-runners/issues/8) ([7ba044c](https://github.com/maksimyugai/github-runners/commit/7ba044c29e470f4c50b00aee27b03eb8692fa560))
+* bump library/ubuntu from 24.04 to 26.04 in /docker/runner-base ([#36](https://github.com/maksimyugai/github-runners/issues/36)) ([1d4490a](https://github.com/maksimyugai/github-runners/commit/1d4490a3b338c87058007916f388d7ea1eb89f41))
+* give each runner its own network so that peer exits do not cut it off ([#92](https://github.com/maksimyugai/github-runners/issues/92)) ([0b2919a](https://github.com/maksimyugai/github-runners/commit/0b2919aaa47dfc56a8d7bc0af99fa490869fa8ad))
+* give the deploy tier its own cache volumes ([#30](https://github.com/maksimyugai/github-runners/issues/30)) ([cc41b57](https://github.com/maksimyugai/github-runners/commit/cc41b5751117031c0fae288fe361dfd3db412d4c))
+* give the runner service its own Podman socket ([#109](https://github.com/maksimyugai/github-runners/issues/109)) ([2dddd66](https://github.com/maksimyugai/github-runners/commit/2dddd668091a5177f182d1faf06f5321ca6b4d78))
+* keep image names from other repositories during cleanup ([#42](https://github.com/maksimyugai/github-runners/issues/42)) ([89892c2](https://github.com/maksimyugai/github-runners/commit/89892c26ea5ff53c2684ead98860d37ee159e3b5))
+* keep the container monitor alive after an automatic update ([#59](https://github.com/maksimyugai/github-runners/issues/59)) ([8844ae4](https://github.com/maksimyugai/github-runners/commit/8844ae4eadb593cabf00a036d3cc79eeecc04e98))
+* keep the GHCR login across reboots and report refused update pulls ([#94](https://github.com/maksimyugai/github-runners/issues/94)) ([b23e358](https://github.com/maksimyugai/github-runners/commit/b23e358ba026a20722441a302a69d64e9427c06f))
+* leave out the empty table when every scale set is idle ([#53](https://github.com/maksimyugai/github-runners/issues/53)) ([481e3be](https://github.com/maksimyugai/github-runners/commit/481e3be6b4728f4e53366cef68aaa100598e8e7b))
+* re-chown cache volume mounts at container start ([d8dd3e2](https://github.com/maksimyugai/github-runners/commit/d8dd3e2b53d701809524eabb096746e0754a6f6b))
+* record how long jobs wait ([#72](https://github.com/maksimyugai/github-runners/issues/72)) ([0217808](https://github.com/maksimyugai/github-runners/commit/02178089b3af9092e558344a6cbf2f9f7b8fac94))
+* report a changed host failure before full recovery ([#86](https://github.com/maksimyugai/github-runners/issues/86)) ([97b2f73](https://github.com/maksimyugai/github-runners/commit/97b2f73456cf2925cde3e8b6d5f6c537383ceafb))
+* report a checkout that cannot fetch the private repository ([#97](https://github.com/maksimyugai/github-runners/issues/97)) ([afb0a37](https://github.com/maksimyugai/github-runners/commit/afb0a373febe4d139625042f14f6f57e64719f25))
+* show scale sets as connected once their session opens ([#50](https://github.com/maksimyugai/github-runners/issues/50)) ([7aa7d3b](https://github.com/maksimyugai/github-runners/commit/7aa7d3b7beaff6429917ba8cf978b0c3b0889469))
+* update Go to 1.27.5 and check dependencies automatically ([#31](https://github.com/maksimyugai/github-runners/issues/31)) ([3f60b56](https://github.com/maksimyugai/github-runners/commit/3f60b56af87e8d43214ff24a02158c4f06bbd16f))
+* verify runner images before and after host updates ([#57](https://github.com/maksimyugai/github-runners/issues/57)) ([035d2cb](https://github.com/maksimyugai/github-runners/commit/035d2cbd4480ea1f484d47a6fcd0ea237e8210cf))
+* wait for the orchestrator to start before an update after a boot ([#99](https://github.com/maksimyugai/github-runners/issues/99)) ([2dbb0b4](https://github.com/maksimyugai/github-runners/commit/2dbb0b48fabe6bb17f2f4b3aff2b1df5ce6b25a6))
+
 ## [1.11.0](https://github.com/maksimyugai/github-runners/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 
