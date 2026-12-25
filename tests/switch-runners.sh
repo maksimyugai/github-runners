@@ -15,7 +15,7 @@ set -eu
 echo "$*" >>"$calls"
 case "$1" in
   api)
-    printf 'o/a\no/b\n'
+    [[ "$scenario" == empty ]] || printf 'o/a\no/b\n'
     ;;
   variable)
     repo="${*: -1}"
@@ -67,6 +67,11 @@ run partial hosted
 [[ "$status" == 1 ]] || fail "exit $status, want 1"
 grep -qx 'variable set RUNNER_MODE --body hosted --repo o/b' "$calls" || fail "stopped after o/a"
 grep -qx 'o/a: FAILED' "$tmp/$scenario.out" || fail "o/a not reported"
+
+run empty hosted
+[[ "$status" == 1 ]] || fail "exit $status, want 1"
+grep -q 'no repositories' "$tmp/$scenario.out" || fail "no message about the empty installation"
+! grep -q '^variable' "$calls" || fail "changed a variable"
 
 run bad-mode cloud
 [[ "$status" == 2 ]] || fail "exit $status, want 2"
