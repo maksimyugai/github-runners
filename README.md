@@ -3,6 +3,7 @@
 [![CI](https://github.com/maksimyugai/github-runners/actions/workflows/ci.yml/badge.svg?event=pull_request)](../../actions/workflows/ci.yml)
 [![Publish images](https://github.com/maksimyugai/github-runners/actions/workflows/publish-images.yml/badge.svg)](../../actions/workflows/publish-images.yml)
 [![release-please](https://github.com/maksimyugai/github-runners/actions/workflows/release-please.yml/badge.svg)](../../actions/workflows/release-please.yml)
+[![Latest release](https://img.shields.io/github/v/release/maksimyugai/github-runners)](../../releases/latest)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 Self-hosted GitHub Actions runners for several repositories, on your own
